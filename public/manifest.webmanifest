@@ -1,0 +1,17 @@
+{
+  "name": "Wordy",
+  "short_name": "Wordy",
+  "description": "Side-by-side writing companion for multi-source synonyms, antonyms, and definitions.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8F9FA",
+  "theme_color": "#F8F9FA",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
