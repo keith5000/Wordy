@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import * as cheerio from 'cheerio';
@@ -9,9 +10,11 @@ import type {
   DefinitionSense,
   DefinitionSourceResult,
   DefinitionsResponse,
+  DefinitionsStreamEvent,
   ThesaurusResponse,
   ThesaurusSense,
   ThesaurusSourceResult,
+  ThesaurusStreamEvent,
   WordStrength,
   WordToken,
 } from './src/types.ts';
@@ -1226,6 +1229,407 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
 
     definitionsCache.set(cacheKey, payload);
     res.json(payload);
+  });
+
+  app.get('/api/thesaurus/stream', async (req, res) => {
+    const q = cleanText(String(req.query.q || ''));
+    const modeParam = String(req.query.mode || 'synonyms').toLowerCase();
+    const mode: 'synonyms' | 'antonyms' = modeParam === 'antonyms' ? 'antonyms' : 'synonyms';
+
+    if (!q) {
+      res.status(400).json({ error: 'Missing query parameter q' });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    let closed = false;
+    req.on('close', () => {
+      closed = true;
+    });
+
+    const emit = (event: ThesaurusStreamEvent) => {
+      if (closed || res.writableEnded) return;
+      res.write(`${JSON.stringify(event)}\n`);
+    };
+
+    const cacheKey = `${mode}:${q.toLowerCase()}`;
+    const cached = thesaurusCache.get(cacheKey);
+    if (cached) {
+      emit({ type: 'snapshot', data: cached });
+      emit({ type: 'done' });
+      res.end();
+      return;
+    }
+
+    const encoded = encodeURIComponent(q.toLowerCase());
+    const thesUrl = `https://www.thesaurus.com/browse/${encoded}`;
+    const mwUrl = `https://www.merriam-webster.com/thesaurus/${encoded}`;
+
+    let thesaurusResult: ThesaurusSourceResult = {
+      id: 'thesaurus_com',
+      name: 'Thesaurus.com',
+      url: thesUrl,
+      senses: [],
+    };
+    let mwResult: ThesaurusSourceResult = {
+      id: 'merriam_webster',
+      name: 'Merriam-Webster',
+      url: mwUrl,
+      senses: [],
+    };
+    const suggestions: string[] = [];
+
+    const thesPromise = fetchWithTimeout(thesUrl, 7000)
+      .then(async (r) => {
+        if (!r.ok) return thesaurusResult;
+        const html = await r.text();
+        const parsed = parseThesaurusCom(html, q, r.url);
+        thesaurusResult = parsed.result;
+        suggestions.push(...parsed.suggestions);
+        return thesaurusResult;
+      })
+      .catch(() => {
+        thesaurusResult = {
+          ...thesaurusResult,
+          error: 'Could not reach Thesaurus.com',
+        };
+        return thesaurusResult;
+      })
+      .then((result) => {
+        emit({ type: 'source', source: result });
+        return result;
+      });
+
+    const mwPromise = fetchWithTimeout(mwUrl, 7000)
+      .then(async (r) => {
+        if (!r.ok) return mwResult;
+        const html = await r.text();
+        const parsed = parseMerriamWebsterThesaurus(html, q, r.url);
+        mwResult = parsed.result;
+        suggestions.push(...parsed.suggestions);
+        return mwResult;
+      })
+      .catch(() => {
+        mwResult = {
+          ...mwResult,
+          error: 'Could not reach Merriam-Webster',
+        };
+        return mwResult;
+      })
+      .then((result) => {
+        emit({ type: 'source', source: result });
+        return result;
+      });
+
+    await Promise.all([thesPromise, mwPromise]);
+    if (closed) {
+      if (!res.writableEnded) res.end();
+      return;
+    }
+
+    const sources: ThesaurusSourceResult[] = [thesaurusResult, mwResult];
+    const hasExactPrimaryResults = sources.some(
+      (src) =>
+        countThesaurusModeTokens(src, mode) > 0 && isExactWordMatch(src.resolvedWord, q)
+    );
+
+    if (!hasExactPrimaryResults) {
+      if (ai) {
+        emit({
+          type: 'pending',
+          id: 'gemini',
+          name: 'Google Gemini',
+          url: 'https://gemini.google.com/',
+          placement: 'first',
+        });
+      }
+
+      const geminiPromise = fetchGeminiThesaurus(q, mode).then((geminiResult) => {
+        if (geminiResult) {
+          sources.unshift(geminiResult);
+          emit({ type: 'source', source: geminiResult, placement: 'first' });
+        } else if (ai) {
+          emit({ type: 'remove_pending', id: 'gemini' });
+        }
+        return geminiResult;
+      });
+
+      const datamusePromise = fetchDatamuseFallback(q).then((datamuseResult) => {
+        if (datamuseResult && countThesaurusModeTokens(datamuseResult, mode) > 0) {
+          sources.push(datamuseResult);
+          emit({ type: 'source', source: datamuseResult, placement: 'end' });
+        }
+        return datamuseResult;
+      });
+
+      await Promise.all([geminiPromise, datamusePromise]);
+    } else if (thesaurusResult.senses.length === 0 || mwResult.senses.length === 0) {
+      const datamuseResult = await fetchDatamuseFallback(q);
+      if (datamuseResult && countThesaurusModeTokens(datamuseResult, mode) > 0) {
+        sources.push(datamuseResult);
+        emit({ type: 'source', source: datamuseResult, placement: 'end' });
+      }
+    }
+
+    if (closed) {
+      if (!res.writableEnded) res.end();
+      return;
+    }
+
+    let finalSuggestions = Array.from(new Set(suggestions)).slice(0, 8);
+    if (sources.every((s) => countThesaurusModeTokens(s, mode) === 0) && finalSuggestions.length === 0) {
+      try {
+        const sugRes = await fetchWithTimeout(
+          `https://api.datamuse.com/sug?s=${encodeURIComponent(q)}&max=6`,
+          3000
+        );
+        if (sugRes.ok) {
+          const sugData = (await sugRes.json()) as Array<{ word: string }>;
+          finalSuggestions = sugData
+            .map((d) => d.word)
+            .filter((w) => w.toLowerCase() !== q.toLowerCase());
+        }
+      } catch {
+        // Ignore suggestion fallback failure
+      }
+    }
+
+    if (finalSuggestions.length > 0) {
+      emit({ type: 'suggestions', suggestions: finalSuggestions });
+    }
+
+    const payload: ThesaurusResponse = {
+      query: q,
+      sources,
+      suggestions: finalSuggestions,
+    };
+
+    thesaurusCache.set(cacheKey, payload);
+    emit({ type: 'done' });
+    if (!res.writableEnded) res.end();
+  });
+
+  app.get('/api/definitions/stream', async (req, res) => {
+    const q = cleanText(String(req.query.q || ''));
+    if (!q) {
+      res.status(400).json({ error: 'Missing query parameter q' });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    let closed = false;
+    req.on('close', () => {
+      closed = true;
+    });
+
+    const emit = (event: DefinitionsStreamEvent) => {
+      if (closed || res.writableEnded) return;
+      res.write(`${JSON.stringify(event)}\n`);
+    };
+
+    const cacheKey = q.toLowerCase();
+    const cached = definitionsCache.get(cacheKey);
+    if (cached) {
+      emit({ type: 'snapshot', data: cached });
+      emit({ type: 'done' });
+      res.end();
+      return;
+    }
+
+    const encoded = encodeURIComponent(q.toLowerCase());
+    const mwDictUrl = `https://www.merriam-webster.com/dictionary/${encoded}`;
+    const dictComUrl = `https://www.dictionary.com/browse/${encoded}`;
+
+    let mwResult: DefinitionSourceResult = {
+      id: 'merriam_webster',
+      name: 'Merriam-Webster',
+      url: mwDictUrl,
+      entries: [],
+    };
+    let dictComResult: DefinitionSourceResult = {
+      id: 'dictionary_com',
+      name: 'Dictionary.com',
+      url: dictComUrl,
+      entries: [],
+    };
+
+    let phonetic: string | undefined;
+    let audioUrl: string | undefined;
+    const suggestions: string[] = [];
+
+    const mwPromise = fetchWithTimeout(mwDictUrl, 7000)
+      .then(async (r) => {
+        if (!r.ok) return mwResult;
+        const html = await r.text();
+        const parsed = parseMerriamWebsterDictionary(html, r.url);
+        mwResult = parsed.result;
+        if (parsed.phonetic) phonetic = parsed.phonetic;
+        if (parsed.audioUrl) audioUrl = parsed.audioUrl;
+        suggestions.push(...parsed.suggestions);
+        return mwResult;
+      })
+      .catch(() => {
+        mwResult = {
+          ...mwResult,
+          error: 'Could not reach Merriam-Webster',
+        };
+        return mwResult;
+      })
+      .then((result) => {
+        emit({ type: 'source', source: result, phonetic, audioUrl });
+        return result;
+      });
+
+    const dictPromise = fetchWithTimeout(dictComUrl, 7000)
+      .then(async (r) => {
+        if (!r.ok) return dictComResult;
+        const html = await r.text();
+        dictComResult = parseDictionaryCom(html, r.url);
+        return dictComResult;
+      })
+      .catch(() => {
+        dictComResult = {
+          ...dictComResult,
+          error: 'Could not reach Dictionary.com',
+        };
+        return dictComResult;
+      })
+      .then((result) => {
+        emit({ type: 'source', source: result });
+        return result;
+      });
+
+    const freeDictPromise = fetchFreeDictionaryFallback(q);
+
+    await Promise.all([mwPromise, dictPromise]);
+    if (closed) {
+      if (!res.writableEnded) res.end();
+      return;
+    }
+
+    const sources: DefinitionSourceResult[] = [mwResult, dictComResult];
+
+    if (
+      mwResult.entries.length === 0 ||
+      dictComResult.entries.length === 0 ||
+      !phonetic
+    ) {
+      const freeDictOutcome = await freeDictPromise;
+      if (closed) {
+        if (!res.writableEnded) res.end();
+        return;
+      }
+      if (!phonetic && freeDictOutcome.phonetic) phonetic = freeDictOutcome.phonetic;
+      if (!audioUrl && freeDictOutcome.audioUrl) audioUrl = freeDictOutcome.audioUrl;
+      if (
+        freeDictOutcome.source &&
+        (mwResult.entries.length === 0 || dictComResult.entries.length === 0)
+      ) {
+        sources.push(freeDictOutcome.source);
+        emit({
+          type: 'source',
+          source: freeDictOutcome.source,
+          phonetic,
+          audioUrl,
+          placement: 'end',
+        });
+      }
+    }
+
+    const hasExactDefinition = sources.some(
+      (s) => s.entries.length > 0 && isExactWordMatch(s.resolvedWord, q)
+    );
+
+    let examplesSection: DefinitionsResponse['examplesSection'];
+
+    if (!hasExactDefinition && ai) {
+      emit({
+        type: 'pending',
+        id: 'gemini',
+        name: 'Google Gemini',
+        url: 'https://gemini.google.com/',
+        placement: 'first',
+      });
+      const geminiDef = await fetchGeminiDefinition(q);
+      if (geminiDef) {
+        sources.unshift(geminiDef);
+        emit({ type: 'source', source: geminiDef, placement: 'first' });
+      } else {
+        emit({ type: 'remove_pending', id: 'gemini' });
+      }
+    }
+
+    if (closed) {
+      if (!res.writableEnded) res.end();
+      return;
+    }
+
+    if (countDefinitionExamples(sources) < 3 && ai) {
+      emit({ type: 'pending_examples', sourceName: 'Google Gemini' });
+      const geminiExamples = await fetchGeminiExamples(q);
+      if (geminiExamples.length > 0) {
+        examplesSection = {
+          sourceName: 'Google Gemini',
+          examples: geminiExamples,
+        };
+      }
+      emit({ type: 'examples', examplesSection });
+    }
+
+    if (closed) {
+      if (!res.writableEnded) res.end();
+      return;
+    }
+
+    let finalSuggestions = Array.from(new Set(suggestions)).slice(0, 8);
+    if (sources.every((s) => s.entries.length === 0) && finalSuggestions.length === 0) {
+      try {
+        const sugRes = await fetchWithTimeout(
+          `https://api.datamuse.com/sug?s=${encodeURIComponent(q)}&max=6`,
+          3000
+        );
+        if (sugRes.ok) {
+          const sugData = (await sugRes.json()) as Array<{ word: string }>;
+          finalSuggestions = sugData.map((d) => d.word).filter((w) => w.toLowerCase() !== cacheKey);
+        }
+      } catch {
+        // Ignore
+      }
+    }
+
+    if (finalSuggestions.length > 0) {
+      emit({ type: 'suggestions', suggestions: finalSuggestions });
+    }
+
+    const payload: DefinitionsResponse = {
+      query: q,
+      phonetic,
+      audioUrl,
+      sources,
+      examplesSection,
+      suggestions: finalSuggestions,
+    };
+
+    definitionsCache.set(cacheKey, payload);
+    emit({ type: 'done' });
+    if (!res.writableEnded) res.end();
+  });
+
+  app.get('/favicon.ico', (_req, res, next) => {
+    const publicFavicon = path.resolve(__dirname, 'public', 'favicon.ico');
+    if (fs.existsSync(publicFavicon)) {
+      res.sendFile(publicFavicon);
+      return;
+    }
+    next();
   });
 
   if (process.env.NODE_ENV !== 'production') {

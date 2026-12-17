@@ -22,6 +22,7 @@ export interface ThesaurusSourceResult {
   resolvedWord?: string;
   senses: ThesaurusSense[];
   error?: string;
+  isLoading?: boolean;
 }
 
 export interface ThesaurusResponse {
@@ -52,6 +53,7 @@ export interface DefinitionSourceResult {
   entries: DefinitionEntry[];
   extraExamples?: string[];
   error?: string;
+  isLoading?: boolean;
 }
 
 export interface DefinitionsResponse {
@@ -63,8 +65,33 @@ export interface DefinitionsResponse {
     sourceName: string;
     examples: string[];
   };
+  isExamplesLoading?: boolean;
   suggestions: string[];
 }
+
+export type ThesaurusStreamEvent =
+  | { type: 'snapshot'; data: ThesaurusResponse }
+  | { type: 'pending'; id: ThesaurusSourceResult['id']; name: string; url: string; placement?: 'first' | 'end' }
+  | { type: 'remove_pending'; id: ThesaurusSourceResult['id'] }
+  | { type: 'source'; source: ThesaurusSourceResult; placement?: 'first' | 'end' }
+  | { type: 'suggestions'; suggestions: string[] }
+  | { type: 'done' };
+
+export type DefinitionsStreamEvent =
+  | { type: 'snapshot'; data: DefinitionsResponse }
+  | { type: 'pending'; id: DefinitionSourceResult['id']; name: string; url: string; placement?: 'first' | 'end' }
+  | { type: 'remove_pending'; id: DefinitionSourceResult['id'] }
+  | {
+      type: 'source';
+      source: DefinitionSourceResult;
+      phonetic?: string;
+      audioUrl?: string;
+      placement?: 'first' | 'end';
+    }
+  | { type: 'pending_examples'; sourceName: string }
+  | { type: 'examples'; examplesSection?: DefinitionsResponse['examplesSection'] }
+  | { type: 'suggestions'; suggestions: string[] }
+  | { type: 'done' };
 
 export interface HistoryNavItem {
   displayWord: string;

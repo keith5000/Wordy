@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Check, Copy, ExternalLink, RotateCcw, Volume2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Copy, ExternalLink, RotateCcw, Volume2 } from 'lucide-react';
 import type { DefinitionsResponse } from '../types';
 
 interface DefinitionsViewProps {
@@ -8,9 +8,47 @@ interface DefinitionsViewProps {
   enteredWord: string;
   isLoading: boolean;
   error: string | null;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  onGoBack: () => void;
+  onGoForward: () => void;
   onWordClick: (word: string) => void;
   onReturnToEntered: () => void;
   onSelectSuggestion: (word: string) => void;
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function renderBoldTerm(text: string, terms: string[]): React.ReactNode {
+  const uniqueTerms = Array.from(
+    new Set(terms.map((t) => t.trim()).filter(Boolean))
+  ).sort((a, b) => b.length - a.length);
+
+  if (uniqueTerms.length === 0) return text;
+
+  const patterns = uniqueTerms.map((term) => {
+    const escaped = escapeRegExp(term);
+    if (term.length >= 4 && !term.toLowerCase().endsWith('s')) {
+      return `${escaped}(?:'s|s)?`;
+    }
+    return `${escaped}(?:'s)?`;
+  });
+
+  const regex = new RegExp(`(\\b(?:${patterns.join('|')})\\b)`, 'gi');
+  const parts = text.split(regex);
+  if (parts.length === 1) return text;
+
+  return parts.map((part, idx) =>
+    idx % 2 === 1 ? (
+      <strong key={idx} className="font-bold text-black dark:text-white">
+        {part}
+      </strong>
+    ) : (
+      <React.Fragment key={idx}>{part}</React.Fragment>
+    )
+  );
 }
 
 export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
@@ -19,6 +57,10 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
   enteredWord,
   isLoading,
   error,
+  canGoBack,
+  canGoForward,
+  onGoBack,
+  onGoForward,
   onWordClick,
   onReturnToEntered,
   onSelectSuggestion,
@@ -45,24 +87,6 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
     audioRef.current.play().catch(() => {});
   };
 
-  if (isLoading) {
-    return (
-      <div className="space-y-4 animate-pulse pt-1" aria-busy="true" aria-label="Loading definitions">
-        <div className="h-7 w-40 bg-[#E2E8F0] dark:bg-[#1E293B] rounded-lg" />
-        {[0, 1].map((idx) => (
-          <div key={idx} className="pt-3.5 border-t border-[#DCE2EC] dark:border-[#1E293B] space-y-2">
-            <div className="h-4 w-32 bg-[#E2E8F0] dark:bg-[#1E293B] rounded" />
-            <div className="space-y-1.5">
-              <div className="h-3.5 w-full bg-[#E9EEF5] dark:bg-[#161E2E] rounded" />
-              <div className="h-3.5 w-5/6 bg-[#E9EEF5] dark:bg-[#161E2E] rounded" />
-              <div className="h-3.5 w-3/4 bg-[#E9EEF5] dark:bg-[#161E2E] rounded" />
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  }
-
   if (error) {
     return (
       <div className="py-10 text-center space-y-1.5">
@@ -74,22 +98,54 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
     );
   }
 
-  if (!data) return null;
+  if (!data) {
+    if (!isLoading) return null;
+    return (
+      <div className="space-y-4 animate-pulse pt-1" aria-busy="true" aria-label="Loading definitions">
+        <div className="h-7 w-40 bg-[#E2E8F0] dark:bg-[#1E293B] rounded-lg" />
+      </div>
+    );
+  }
 
   const isDrilledDown =
     enteredWord.trim().length > 0 &&
     displayWord.toLowerCase() !== enteredWord.trim().toLowerCase();
 
+  const hasPendingSources = isLoading || data.sources.some((s) => s.isLoading);
   const hasAnyEntries = data.sources.some((s) => s.entries.length > 0);
 
   return (
     <div className="space-y-4 pb-6">
-      {/* Headword + Phonetic + Audio */}
-      <div className="flex flex-wrap items-baseline justify-between gap-2.5 pt-0.5">
-        <div className="flex items-baseline gap-2.5 flex-wrap min-w-0">
-          <h1 className="font-serif text-3xl sm:text-[32px] font-semibold tracking-tight text-[#0F172A] dark:text-[#F1F5F9] leading-tight break-words">
-            {displayWord}
-          </h1>
+      {/* Results Navigation + Headword + Phonetic + Audio */}
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-1 -ml-1.5">
+          <button
+            type="button"
+            onClick={onGoBack}
+            disabled={!canGoBack}
+            title="Back (Alt+Left)"
+            aria-label="Go back"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-transparent text-[#334155] dark:text-[#CBD5E1] hover:bg-white dark:hover:bg-[#1E293B] hover:border-[#DCE2EC] dark:hover:border-[#334155] disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] dark:focus-visible:ring-[#818CF8]"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onGoForward}
+            disabled={!canGoForward}
+            title="Forward (Alt+Right)"
+            aria-label="Go forward"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-transparent text-[#334155] dark:text-[#CBD5E1] hover:bg-white dark:hover:bg-[#1E293B] hover:border-[#DCE2EC] dark:hover:border-[#334155] disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] dark:focus-visible:ring-[#818CF8]"
+          >
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-baseline justify-between gap-2.5">
+          <div className="flex items-baseline gap-2.5 flex-wrap min-w-0">
+            <h1 className="font-serif text-3xl sm:text-[32px] font-semibold tracking-tight text-[#0F172A] dark:text-[#F1F5F9] leading-tight break-words">
+              {displayWord}
+            </h1>
           {data.phonetic && (
             <span className="font-mono text-xs text-[#475569] dark:text-[#94A3B8]">
               /{data.phonetic.replace(/^\/|\/$/g, '')}/
@@ -138,9 +194,10 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
             )}
           </button>
         </div>
+        </div>
       </div>
 
-      {!hasAnyEntries && (
+      {!hasPendingSources && !hasAnyEntries && (
         <div className="bg-white dark:bg-[#161E2E] border border-[#DCE2EC] dark:border-[#293548] rounded-xl p-5 space-y-3">
           <div className="space-y-1">
             <p className="text-sm font-medium text-[#0F172A] dark:text-[#F1F5F9]">
@@ -189,9 +246,15 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
                 <h2 className={`text-[15px] font-semibold tracking-tight ${sourceAccentClass}`}>
                   {source.name}
                 </h2>
-                <span className="text-xs font-mono text-[#64748B] dark:text-[#94A3B8] tabular-nums">
-                  {source.entries.length} {source.entries.length === 1 ? 'entry' : 'entries'}
-                </span>
+                {source.isLoading ? (
+                  <span className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                    Loading…
+                  </span>
+                ) : (
+                  <span className="text-xs font-mono text-[#64748B] dark:text-[#94A3B8] tabular-nums">
+                    {source.entries.length} {source.entries.length === 1 ? 'entry' : 'entries'}
+                  </span>
+                )}
                 {source.resolvedWord &&
                   source.resolvedWord.toLowerCase() !== displayWord.toLowerCase() && (
                     <span className="text-xs text-[#64748B] dark:text-[#94A3B8]">
@@ -212,9 +275,17 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
               )}
             </div>
 
-            {source.entries.length === 0 ? (
+            {source.isLoading ? (
+              <div className="space-y-1.5 animate-pulse py-0.5" aria-busy="true">
+                <div className="h-3.5 w-full bg-[#E9EEF5] dark:bg-[#161E2E] rounded" />
+                <div className="h-3.5 w-5/6 bg-[#E9EEF5] dark:bg-[#161E2E] rounded" />
+                <div className="h-3.5 w-2/3 bg-[#E9EEF5] dark:bg-[#161E2E] rounded" />
+              </div>
+            ) : source.entries.length === 0 ? (
               <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-                No definition listed on {source.name} for &ldquo;{displayWord}&rdquo;.
+                {source.error
+                  ? source.error
+                  : `No definition listed on ${source.name} for "${displayWord}".`}
               </p>
             ) : (
               <div className="space-y-3">
@@ -248,13 +319,20 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
                           <div className="space-y-0.5 min-w-0">
                             <p>{sense.definition}</p>
                             {sense.examples.length > 0 && (
-                              <div className="space-y-0.5">
+                              <div className="space-y-1.5 pt-1">
                                 {sense.examples.map((ex, exIdx) => (
                                   <p
                                     key={exIdx}
-                                    className="text-xs leading-snug text-[#64748B] dark:text-[#94A3B8] italic"
+                                    className="bg-white dark:bg-[#161E2E] border border-dashed border-[#CBD5E1] dark:border-[#334155] rounded-lg px-2.5 py-1.5 text-[13.5px] leading-snug text-black dark:text-[#F1F5F9]"
                                   >
-                                    &ldquo;{ex}&rdquo;
+                                    &ldquo;
+                                    {renderBoldTerm(
+                                      ex,
+                                      source.resolvedWord
+                                        ? [displayWord, source.resolvedWord]
+                                        : [displayWord]
+                                    )}
+                                    &rdquo;
                                   </p>
                                 ))}
                               </div>
@@ -283,19 +361,26 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
                   </div>
                 ))}
 
-                {/* Source-level sentence examples (e.g. Merriam-Webster web/sentence examples) */}
+                {/* Source-level sentence examples (e.g. Merriam-Webster & Dictionary.com sentence examples) */}
                 {source.extraExamples && source.extraExamples.length > 0 && (
                   <div className="pt-1.5 space-y-1">
                     <p className="text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
                       Examples
                     </p>
-                    <ul className="space-y-1">
+                    <ul className="space-y-1.5">
                       {source.extraExamples.map((ex, idx) => (
                         <li
                           key={idx}
-                          className="text-xs leading-snug text-[#475569] dark:text-[#94A3B8] italic"
+                          className="bg-white dark:bg-[#161E2E] border border-dashed border-[#CBD5E1] dark:border-[#334155] rounded-lg px-3 py-1.5 text-[13.5px] leading-snug text-black dark:text-[#F1F5F9]"
                         >
-                          &ldquo;{ex}&rdquo;
+                          &ldquo;
+                          {renderBoldTerm(
+                            ex,
+                            source.resolvedWord
+                              ? [displayWord, source.resolvedWord]
+                              : [displayWord]
+                          )}
+                          &rdquo;
                         </li>
                       ))}
                     </ul>
@@ -308,7 +393,8 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
       })}
 
       {/* Fallback Examples Section when dictionary sources lack enough examples */}
-      {data.examplesSection && data.examplesSection.examples.length > 0 && (
+      {(data.isExamplesLoading ||
+        (data.examplesSection && data.examplesSection.examples.length > 0)) && (
         <section
           aria-label="Usage examples"
           className="pt-3.5 border-t border-[#DCE2EC] dark:border-[#1E293B] space-y-2"
@@ -318,22 +404,34 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
               Examples
             </h2>
             <span className="text-xs font-mono text-[#64748B] dark:text-[#94A3B8]">
-              {data.examplesSection.sourceName}
+              {data.examplesSection?.sourceName || 'Google Gemini'}
             </span>
           </div>
-          <ol className="space-y-1">
-            {data.examplesSection.examples.map((ex, idx) => (
-              <li
-                key={idx}
-                className="flex items-baseline gap-2 text-[13px] leading-snug text-[#334155] dark:text-[#CBD5E1]"
-              >
-                <span className="font-mono text-[11px] text-[#64748B] dark:text-[#94A3B8] tabular-nums w-5 shrink-0">
-                  {idx + 1}.
-                </span>
-                <p className="italic">&ldquo;{ex}&rdquo;</p>
-              </li>
-            ))}
-          </ol>
+          {data.isExamplesLoading && !data.examplesSection ? (
+            <div className="space-y-1.5 animate-pulse py-0.5" aria-busy="true">
+              <div className="h-3.5 w-full bg-[#E9EEF5] dark:bg-[#161E2E] rounded" />
+              <div className="h-3.5 w-5/6 bg-[#E9EEF5] dark:bg-[#161E2E] rounded" />
+              <div className="h-3.5 w-3/4 bg-[#E9EEF5] dark:bg-[#161E2E] rounded" />
+            </div>
+          ) : (
+            data.examplesSection && (
+              <ol className="space-y-1.5">
+                {data.examplesSection.examples.map((ex, idx) => (
+                  <li
+                    key={idx}
+                    className="flex items-baseline gap-2 bg-white dark:bg-[#161E2E] border border-dashed border-[#CBD5E1] dark:border-[#334155] rounded-lg px-3 py-1.5 text-[13.5px] leading-snug text-black dark:text-[#F1F5F9]"
+                  >
+                    <span className="font-mono text-[11px] text-[#64748B] dark:text-[#94A3B8] tabular-nums w-4 shrink-0">
+                      {idx + 1}.
+                    </span>
+                    <p>
+                      &ldquo;{renderBoldTerm(ex, [displayWord])}&rdquo;
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            )
+          )}
         </section>
       )}
     </div>

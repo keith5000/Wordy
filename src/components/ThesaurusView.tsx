@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Copy, ExternalLink, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Copy, ExternalLink, RotateCcw } from 'lucide-react';
 import type { ThesaurusResponse, ThesaurusSense, ThesaurusSourceResult, WordToken } from '../types';
 
 interface ThesaurusViewProps {
@@ -9,6 +9,10 @@ interface ThesaurusViewProps {
   enteredWord: string;
   isLoading: boolean;
   error: string | null;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  onGoBack: () => void;
+  onGoForward: () => void;
   onWordClick: (word: string) => void;
   onReturnToEntered: () => void;
   onSelectSuggestion: (word: string) => void;
@@ -59,6 +63,10 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
   enteredWord,
   isLoading,
   error,
+  canGoBack,
+  canGoForward,
+  onGoBack,
+  onGoForward,
   onWordClick,
   onReturnToEntered,
   onSelectSuggestion,
@@ -75,31 +83,6 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className="space-y-5 animate-pulse pt-1" aria-busy="true" aria-label="Loading results">
-        <div className="flex items-baseline justify-between">
-          <div className="h-8 w-44 bg-[#E2E8F0] dark:bg-[#1E293B] rounded-lg" />
-          <div className="h-5 w-24 bg-[#E2E8F0] dark:bg-[#1E293B] rounded-md" />
-        </div>
-        {[0, 1].map((idx) => (
-          <div key={idx} className="pt-4 border-t border-[#DCE2EC] dark:border-[#1E293B] space-y-3">
-            <div className="h-5 w-40 bg-[#E2E8F0] dark:bg-[#1E293B] rounded" />
-            <div className="h-4 w-64 bg-[#E9EEF5] dark:bg-[#161E2E] rounded" />
-            <div className="flex flex-wrap gap-2">
-              {Array.from({ length: 14 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="h-8 w-20 bg-white dark:bg-[#161E2E] border border-[#DCE2EC] dark:border-[#1E293B] rounded-lg"
-                />
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  }
-
   if (error) {
     return (
       <div className="py-10 text-center space-y-2">
@@ -111,11 +94,23 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
     );
   }
 
-  if (!data) return null;
+  if (!data) {
+    if (!isLoading) return null;
+    return (
+      <div className="space-y-5 animate-pulse pt-1" aria-busy="true" aria-label="Loading results">
+        <div className="flex items-baseline justify-between">
+          <div className="h-8 w-44 bg-[#E2E8F0] dark:bg-[#1E293B] rounded-lg" />
+          <div className="h-5 w-24 bg-[#E2E8F0] dark:bg-[#1E293B] rounded-md" />
+        </div>
+      </div>
+    );
+  }
 
   const isDrilledDown =
     enteredWord.trim().length > 0 &&
     displayWord.toLowerCase() !== enteredWord.trim().toLowerCase();
+
+  const hasPendingSources = isLoading || data.sources.some((src) => src.isLoading);
 
   const totalMatchesAcrossAll = data.sources.reduce(
     (sum, src) => sum + countSourceWords(src, mode),
@@ -124,12 +119,36 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
 
   return (
     <div className="space-y-5 pb-6">
-      {/* Active Headword Header */}
-      <div className="flex flex-wrap items-baseline justify-between gap-3 pt-1">
-        <div className="flex items-baseline gap-3 min-w-0">
-          <h1 className="font-serif text-3xl sm:text-[34px] font-semibold tracking-tight text-[#0F172A] dark:text-[#F1F5F9] leading-tight break-words">
-            {displayWord}
-          </h1>
+      {/* Results Navigation + Active Headword Header */}
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-1 -ml-1.5">
+          <button
+            type="button"
+            onClick={onGoBack}
+            disabled={!canGoBack}
+            title="Back (Alt+Left)"
+            aria-label="Go back"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-transparent text-[#334155] dark:text-[#CBD5E1] hover:bg-white dark:hover:bg-[#1E293B] hover:border-[#DCE2EC] dark:hover:border-[#334155] disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] dark:focus-visible:ring-[#818CF8]"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onGoForward}
+            disabled={!canGoForward}
+            title="Forward (Alt+Right)"
+            aria-label="Go forward"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-transparent text-[#334155] dark:text-[#CBD5E1] hover:bg-white dark:hover:bg-[#1E293B] hover:border-[#DCE2EC] dark:hover:border-[#334155] disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] dark:focus-visible:ring-[#818CF8]"
+          >
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <div className="flex items-baseline gap-3 min-w-0">
+            <h1 className="font-serif text-3xl sm:text-[34px] font-semibold tracking-tight text-[#0F172A] dark:text-[#F1F5F9] leading-tight break-words">
+              {displayWord}
+            </h1>
           <span className="text-xs font-medium text-[#4338CA] dark:text-[#A5B4FC] whitespace-nowrap">
             {mode === 'synonyms' ? 'Synonyms' : 'Antonyms'}
           </span>
@@ -166,10 +185,11 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
             )}
           </button>
         </div>
+        </div>
       </div>
 
       {/* Empty / Suggestions State */}
-      {totalMatchesAcrossAll === 0 && (
+      {!hasPendingSources && totalMatchesAcrossAll === 0 && (
         <div className="bg-white dark:bg-[#161E2E] border border-[#DCE2EC] dark:border-[#293548] rounded-xl p-6 space-y-4">
           <div className="space-y-1">
             <p className="text-sm font-medium text-[#0F172A] dark:text-[#F1F5F9]">
@@ -229,11 +249,17 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
                 <h2 className={`text-base font-semibold tracking-tight ${sourceAccentClass}`}>
                   {source.name}
                 </h2>
-                <span className="text-xs text-[#64748B] dark:text-[#94A3B8] font-mono tabular-nums">
-                  {uniqueCount} {mode === 'synonyms' ? 'syn' : 'ant'}
-                  {sensesWithTokens.length > 0 &&
-                    ` · ${sensesWithTokens.length} ${sensesWithTokens.length === 1 ? 'sense' : 'senses'}`}
-                </span>
+                {source.isLoading ? (
+                  <span className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                    Loading…
+                  </span>
+                ) : (
+                  <span className="text-xs text-[#64748B] dark:text-[#94A3B8] font-mono tabular-nums">
+                    {uniqueCount} {mode === 'synonyms' ? 'syn' : 'ant'}
+                    {sensesWithTokens.length > 0 &&
+                      ` · ${sensesWithTokens.length} ${sensesWithTokens.length === 1 ? 'sense' : 'senses'}`}
+                  </span>
+                )}
                 {source.resolvedWord &&
                   source.resolvedWord.toLowerCase() !== displayWord.toLowerCase() && (
                     <span className="text-xs text-[#64748B] dark:text-[#94A3B8]">
@@ -257,7 +283,19 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
               )}
             </div>
 
-            {sensesWithTokens.length === 0 ? (
+            {source.isLoading ? (
+              <div className="space-y-2.5 animate-pulse py-0.5" aria-busy="true">
+                <div className="h-3.5 w-48 bg-[#E9EEF5] dark:bg-[#161E2E] rounded" />
+                <div className="flex flex-wrap gap-1.5">
+                  {Array.from({ length: 10 }).map((_, i) => (
+                    <div
+                      key={i}
+                      className="h-7 w-20 bg-white dark:bg-[#161E2E] border border-[#DCE2EC] dark:border-[#1E293B] rounded-lg"
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : sensesWithTokens.length === 0 ? (
               <p className="text-xs text-[#64748B] dark:text-[#94A3B8] py-1">
                 {source.error
                   ? source.error

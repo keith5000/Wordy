@@ -5,10 +5,12 @@ import { DefinitionsView } from './components/DefinitionsView';
 import { ThesaurusView } from './components/ThesaurusView';
 import type {
   DefinitionsResponse,
+  DefinitionsStreamEvent,
   HistoryNavItem,
   LookupMode,
   RecentSearchItem,
   ThesaurusResponse,
+  ThesaurusStreamEvent,
 } from './types';
 
 const RECENT_STORAGE_KEY = 'wordy_recent_entries_v1';
@@ -23,7 +25,7 @@ function loadInitialDarkMode(): boolean {
   }
 }
 
-const STARTER_WORDS = ['lucid', 'ephemeral', 'resilient', 'give up'];
+const STARTER_WORDS = ['lucid', 'ephemeral', 'resilient', 'light up'];
 
 function loadRecentHistory(): RecentSearchItem[] {
   try {
@@ -169,7 +171,50 @@ export default function App() {
     activeFetchAbortRef.current = controller;
 
     const cacheKey = clean.toLowerCase();
+    const encoded = encodeURIComponent(cacheKey);
     setError(null);
+
+    const consumeNdjsonStream = async <TEvent,>(
+      url: string,
+      onEvent: (event: TEvent) => void
+    ) => {
+      const res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) throw new Error('Request failed');
+      if (!res.body) {
+        const text = await res.text();
+        for (const line of text.split('\n')) {
+          const trimmed = line.trim();
+          if (trimmed) onEvent(JSON.parse(trimmed) as TEvent);
+        }
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (activeFetchAbortRef.current !== controller) {
+          await reader.cancel().catch(() => {});
+          return;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        let newlineIdx = buffer.indexOf('\n');
+        while (newlineIdx !== -1) {
+          const line = buffer.slice(0, newlineIdx).trim();
+          buffer = buffer.slice(newlineIdx + 1);
+          if (line) {
+            onEvent(JSON.parse(line) as TEvent);
+          }
+          newlineIdx = buffer.indexOf('\n');
+        }
+      }
+      const trailing = buffer.trim();
+      if (trailing && activeFetchAbortRef.current === controller) {
+        onEvent(JSON.parse(trailing) as TEvent);
+      }
+    };
 
     if (targetMode === 'definitions') {
       const cached = definitionsCacheRef.current.get(cacheKey);
@@ -178,15 +223,107 @@ export default function App() {
         setIsLoading(false);
         return;
       }
+
+      let currentDef: DefinitionsResponse = {
+        query: clean,
+        sources: [
+          {
+            id: 'merriam_webster',
+            name: 'Merriam-Webster',
+            url: `https://www.merriam-webster.com/dictionary/${encoded}`,
+            entries: [],
+            isLoading: true,
+          },
+          {
+            id: 'dictionary_com',
+            name: 'Dictionary.com',
+            url: `https://www.dictionary.com/browse/${encoded}`,
+            entries: [],
+            isLoading: true,
+          },
+        ],
+        suggestions: [],
+      };
+      setDefinitionsData(currentDef);
       setIsLoading(true);
+
       try {
-        const res = await fetch(`/api/definitions?q=${encodeURIComponent(clean)}`, {
-          signal: controller.signal,
-        });
-        if (!res.ok) throw new Error('Could not load definitions.');
-        const data = (await res.json()) as DefinitionsResponse;
-        definitionsCacheRef.current.set(cacheKey, data);
-        setDefinitionsData(data);
+        await consumeNdjsonStream<DefinitionsStreamEvent>(
+          `/api/definitions/stream?q=${encodeURIComponent(clean)}`,
+          (ev) => {
+            if (activeFetchAbortRef.current !== controller) return;
+            if (ev.type === 'snapshot') {
+              currentDef = ev.data;
+              setDefinitionsData(currentDef);
+            } else if (ev.type === 'pending') {
+              const placeholder = {
+                id: ev.id,
+                name: ev.name,
+                url: ev.url,
+                entries: [],
+                isLoading: true,
+              };
+              const without = currentDef.sources.filter((s) => s.id !== ev.id);
+              currentDef = {
+                ...currentDef,
+                sources: ev.placement === 'first' ? [placeholder, ...without] : [...without, placeholder],
+              };
+              setDefinitionsData(currentDef);
+            } else if (ev.type === 'remove_pending') {
+              currentDef = {
+                ...currentDef,
+                sources: currentDef.sources.filter((s) => s.id !== ev.id),
+              };
+              setDefinitionsData(currentDef);
+            } else if (ev.type === 'source') {
+              const updated = { ...ev.source, isLoading: false };
+              const exists = currentDef.sources.some((s) => s.id === updated.id);
+              let nextSources = currentDef.sources;
+              if (exists) {
+                nextSources = currentDef.sources.map((s) => (s.id === updated.id ? updated : s));
+              } else {
+                nextSources =
+                  ev.placement === 'first'
+                    ? [updated, ...currentDef.sources]
+                    : [...currentDef.sources, updated];
+              }
+              currentDef = {
+                ...currentDef,
+                phonetic: currentDef.phonetic || ev.phonetic,
+                audioUrl: currentDef.audioUrl || ev.audioUrl,
+                sources: nextSources,
+              };
+              setDefinitionsData(currentDef);
+            } else if (ev.type === 'pending_examples') {
+              currentDef = {
+                ...currentDef,
+                isExamplesLoading: true,
+              };
+              setDefinitionsData(currentDef);
+            } else if (ev.type === 'examples') {
+              currentDef = {
+                ...currentDef,
+                examplesSection: ev.examplesSection,
+                isExamplesLoading: false,
+              };
+              setDefinitionsData(currentDef);
+            } else if (ev.type === 'suggestions') {
+              currentDef = {
+                ...currentDef,
+                suggestions: ev.suggestions,
+              };
+              setDefinitionsData(currentDef);
+            } else if (ev.type === 'done') {
+              currentDef = {
+                ...currentDef,
+                isExamplesLoading: false,
+                sources: currentDef.sources.map((s) => ({ ...s, isLoading: false })),
+              };
+              definitionsCacheRef.current.set(cacheKey, currentDef);
+              setDefinitionsData(currentDef);
+            }
+          }
+        );
       } catch (err) {
         if ((err as Error).name !== 'AbortError') {
           setError('Failed to retrieve definitions. Please try again.');
@@ -204,16 +341,91 @@ export default function App() {
         setIsLoading(false);
         return;
       }
+
+      let currentThes: ThesaurusResponse = {
+        query: clean,
+        sources: [
+          {
+            id: 'thesaurus_com',
+            name: 'Thesaurus.com',
+            url: `https://www.thesaurus.com/browse/${encoded}`,
+            senses: [],
+            isLoading: true,
+          },
+          {
+            id: 'merriam_webster',
+            name: 'Merriam-Webster',
+            url: `https://www.merriam-webster.com/thesaurus/${encoded}`,
+            senses: [],
+            isLoading: true,
+          },
+        ],
+        suggestions: [],
+      };
+      setThesaurusData(currentThes);
       setIsLoading(true);
+
       try {
-        const res = await fetch(
-          `/api/thesaurus?q=${encodeURIComponent(clean)}&mode=${targetMode}`,
-          { signal: controller.signal }
+        await consumeNdjsonStream<ThesaurusStreamEvent>(
+          `/api/thesaurus/stream?q=${encodeURIComponent(clean)}&mode=${targetMode}`,
+          (ev) => {
+            if (activeFetchAbortRef.current !== controller) return;
+            if (ev.type === 'snapshot') {
+              currentThes = ev.data;
+              setThesaurusData(currentThes);
+            } else if (ev.type === 'pending') {
+              const placeholder = {
+                id: ev.id,
+                name: ev.name,
+                url: ev.url,
+                senses: [],
+                isLoading: true,
+              };
+              const without = currentThes.sources.filter((s) => s.id !== ev.id);
+              currentThes = {
+                ...currentThes,
+                sources: ev.placement === 'first' ? [placeholder, ...without] : [...without, placeholder],
+              };
+              setThesaurusData(currentThes);
+            } else if (ev.type === 'remove_pending') {
+              currentThes = {
+                ...currentThes,
+                sources: currentThes.sources.filter((s) => s.id !== ev.id),
+              };
+              setThesaurusData(currentThes);
+            } else if (ev.type === 'source') {
+              const updated = { ...ev.source, isLoading: false };
+              const exists = currentThes.sources.some((s) => s.id === updated.id);
+              let nextSources = currentThes.sources;
+              if (exists) {
+                nextSources = currentThes.sources.map((s) => (s.id === updated.id ? updated : s));
+              } else {
+                nextSources =
+                  ev.placement === 'first'
+                    ? [updated, ...currentThes.sources]
+                    : [...currentThes.sources, updated];
+              }
+              currentThes = {
+                ...currentThes,
+                sources: nextSources,
+              };
+              setThesaurusData(currentThes);
+            } else if (ev.type === 'suggestions') {
+              currentThes = {
+                ...currentThes,
+                suggestions: ev.suggestions,
+              };
+              setThesaurusData(currentThes);
+            } else if (ev.type === 'done') {
+              currentThes = {
+                ...currentThes,
+                sources: currentThes.sources.map((s) => ({ ...s, isLoading: false })),
+              };
+              thesaurusCacheRef.current.set(thesCacheKey, currentThes);
+              setThesaurusData(currentThes);
+            }
+          }
         );
-        if (!res.ok) throw new Error('Could not load thesaurus entries.');
-        const data = (await res.json()) as ThesaurusResponse;
-        thesaurusCacheRef.current.set(thesCacheKey, data);
-        setThesaurusData(data);
       } catch (err) {
         if ((err as Error).name !== 'AbortError') {
           setError('Failed to retrieve thesaurus results. Please try again.');
@@ -508,6 +720,34 @@ export default function App() {
   const canGoBack = historyIndex > 0;
   const canGoForward = historyIndex >= 0 && historyIndex < historyStack.length - 1;
 
+  // Replace default starter examples with most recent terms from history, keeping 4 total
+  const uniqueRecent: string[] = [];
+  const seenStarterKeys = new Set<string>();
+  for (const item of recentHistory) {
+    const clean = item.word.trim();
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    if (seenStarterKeys.has(lower)) continue;
+    seenStarterKeys.add(lower);
+    uniqueRecent.push(clean);
+    if (uniqueRecent.length >= 4) break;
+  }
+  const starterExamples: string[] = [...uniqueRecent];
+  for (let i = uniqueRecent.length; i < STARTER_WORDS.length && starterExamples.length < 4; i++) {
+    const candidate = STARTER_WORDS[i];
+    if (!seenStarterKeys.has(candidate.toLowerCase())) {
+      seenStarterKeys.add(candidate.toLowerCase());
+      starterExamples.push(candidate);
+    }
+  }
+  for (let i = 0; i < STARTER_WORDS.length && starterExamples.length < 4; i++) {
+    const candidate = STARTER_WORDS[i];
+    if (!seenStarterKeys.has(candidate.toLowerCase())) {
+      seenStarterKeys.add(candidate.toLowerCase());
+      starterExamples.push(candidate);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-[#F3F5F8] dark:bg-[#0B0F17] text-[#0F172A] dark:text-[#F1F5F9] flex flex-col">
       <CommandBar
@@ -517,10 +757,6 @@ export default function App() {
         onClearInput={handleClearInput}
         mode={mode}
         onModeChange={handleModeChange}
-        canGoBack={canGoBack}
-        canGoForward={canGoForward}
-        onGoBack={goBack}
-        onGoForward={goForward}
         recentHistory={recentHistory}
         onSelectRecent={(item) => submitWord(item.word, item.mode)}
         onClearRecent={() => setRecentHistory([])}
@@ -543,12 +779,12 @@ export default function App() {
                   Enter a word or phrase and press Enter
                 </p>
                 <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
-                  Compares Thesaurus.com and Merriam-Webster side by side. Start typing anytime to jump straight back to the search box.
+                  Search popular thesauruses and dictionaries. Start typing to jump straight to the search box.
                 </p>
               </div>
 
               <div className="flex flex-wrap justify-center gap-1.5">
-                {STARTER_WORDS.map((word) => (
+                {starterExamples.map((word) => (
                   <button
                     key={word}
                     type="button"
@@ -588,6 +824,10 @@ export default function App() {
               enteredWord={enteredWord}
               isLoading={isLoading}
               error={error}
+              canGoBack={canGoBack}
+              canGoForward={canGoForward}
+              onGoBack={goBack}
+              onGoForward={goForward}
               onWordClick={handleResultWordClick}
               onReturnToEntered={handleReturnToEntered}
               onSelectSuggestion={(sug) => submitWord(sug)}
@@ -600,6 +840,10 @@ export default function App() {
               enteredWord={enteredWord}
               isLoading={isLoading}
               error={error}
+              canGoBack={canGoBack}
+              canGoForward={canGoForward}
+              onGoBack={goBack}
+              onGoForward={goForward}
               onWordClick={handleResultWordClick}
               onReturnToEntered={handleReturnToEntered}
               onSelectSuggestion={(sug) => submitWord(sug)}
