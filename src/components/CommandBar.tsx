@@ -115,7 +115,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   return (
     <div
       ref={containerRef}
-      className="sticky top-0 z-30 bg-[#ECEFF5]/95 backdrop-blur-sm border-b border-[#DCE2EC]"
+      className="sticky top-0 z-30 bg-[#ECEFF5]/95 dark:bg-[#111622]/95 backdrop-blur-sm border-b border-[#DCE2EC] dark:border-[#1E293B]"
     >
       <div className="max-w-[760px] mx-auto px-3 sm:px-5 pt-2.5 pb-3 space-y-2">
         {/* Row 1: Navigation, History & Mode Switcher (No app name or logo to save real estate) */}
@@ -127,7 +127,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
               disabled={!canGoBack}
               title="Back (Alt+Left)"
               aria-label="Go back"
-              className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-transparent text-[#334155] hover:bg-white hover:border-[#DCE2EC] disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA]"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-transparent text-[#334155] dark:text-[#CBD5E1] hover:bg-white dark:hover:bg-[#1E293B] hover:border-[#DCE2EC] dark:hover:border-[#334155] disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] dark:focus-visible:ring-[#818CF8]"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
@@ -137,12 +137,12 @@ export const CommandBar: React.FC<CommandBarProps> = ({
               disabled={!canGoForward}
               title="Forward (Alt+Right)"
               aria-label="Go forward"
-              className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-transparent text-[#334155] hover:bg-white hover:border-[#DCE2EC] disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA]"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-transparent text-[#334155] dark:text-[#CBD5E1] hover:bg-white dark:hover:bg-[#1E293B] hover:border-[#DCE2EC] dark:hover:border-[#334155] disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] dark:focus-visible:ring-[#818CF8]"
             >
               <ArrowRight className="w-4 h-4" />
             </button>
 
-            <div className="w-px h-4 bg-[#CBD5E1] mx-0.5" aria-hidden="true" />
+            <div className="w-px h-4 bg-[#CBD5E1] dark:bg-[#334155] mx-0.5" aria-hidden="true" />
 
             <button
               ref={historyButtonRef}
@@ -154,19 +154,14 @@ export const CommandBar: React.FC<CommandBarProps> = ({
               aria-expanded={isHistoryOpen}
               aria-haspopup="listbox"
               title="Recent entries"
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] ${
+              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] dark:focus-visible:ring-[#818CF8] ${
                 isHistoryOpen
-                  ? 'bg-white text-[#3730A3] border border-[#C7D2FE] shadow-xs'
-                  : 'text-[#475569] border border-transparent hover:bg-white hover:border-[#DCE2EC] hover:text-[#0F172A]'
+                  ? 'bg-white dark:bg-[#1E293B] text-[#3730A3] dark:text-[#A5B4FC] border border-[#C7D2FE] dark:border-[#4338CA] shadow-xs'
+                  : 'text-[#475569] dark:text-[#94A3B8] border border-transparent hover:bg-white dark:hover:bg-[#1E293B] hover:border-[#DCE2EC] dark:hover:border-[#334155] hover:text-[#0F172A] dark:hover:text-[#F1F5F9]'
               }`}
             >
               <Clock className="w-3.5 h-3.5" />
               <span>Recent</span>
-              {recentHistory.length > 0 && (
-                <span className="font-mono text-[11px] text-[#64748B] tabular-nums">
-                  {recentHistory.length}
-                </span>
-              )}
             </button>
 
             {/* Recent History Dropdown */}
@@ -174,10 +169,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
               <div
                 role="listbox"
                 aria-label="Recently entered words"
-                className="absolute left-0 top-full mt-1.5 w-72 sm:w-80 bg-white border border-[#DCE2EC] rounded-xl shadow-lg overflow-hidden z-50"
+                className="absolute left-0 top-full mt-1.5 w-72 sm:w-80 bg-white dark:bg-[#161E2E] border border-[#DCE2EC] dark:border-[#293548] rounded-xl shadow-lg overflow-hidden z-50"
               >
-                <div className="flex items-center justify-between px-3 py-2 border-b border-[#F1F5F9] bg-[#F8FAFC]">
-                  <span className="text-xs font-semibold text-[#334155]">
+                <div className="flex items-center justify-between px-3 py-2 border-b border-[#F1F5F9] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#111827]">
+                  <span className="text-xs font-semibold text-[#334155] dark:text-[#E2E8F0]">
                     Recently Entered
                   </span>
                   {recentHistory.length > 0 && (
@@ -187,7 +182,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                         onClearRecent();
                         onSetHistoryOpen(false);
                       }}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#64748B] hover:text-[#DC2626] transition-colors"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8] hover:text-[#DC2626] dark:hover:text-[#F87171] transition-colors"
                     >
                       <Trash2 className="w-3 h-3" />
                       Clear
@@ -195,11 +190,11 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                   )}
                 </div>
                 {recentHistory.length === 0 ? (
-                  <div className="px-3 py-6 text-center text-xs text-[#64748B]">
+                  <div className="px-3 py-6 text-center text-xs text-[#64748B] dark:text-[#94A3B8]">
                     Words you enter in the search box will appear here.
                   </div>
                 ) : (
-                  <ul className="max-h-72 overflow-y-auto divide-y divide-[#F1F5F9]">
+                  <ul className="max-h-72 overflow-y-auto divide-y divide-[#F1F5F9] dark:divide-[#1E293B]">
                     {recentHistory.map((item) => (
                       <li key={`${item.word}-${item.timestamp}`}>
                         <button
@@ -208,12 +203,12 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                             onSelectRecent(item);
                             onSetHistoryOpen(false);
                           }}
-                          className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[#EEF2FF] transition-colors group"
+                          className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[#EEF2FF] dark:hover:bg-[#1E293B] transition-colors group"
                         >
-                          <span className="text-sm font-medium text-[#0F172A] group-hover:text-[#3730A3] truncate">
+                          <span className="text-sm font-medium text-[#0F172A] dark:text-[#F1F5F9] group-hover:text-[#3730A3] dark:group-hover:text-[#A5B4FC] truncate">
                             {item.word}
                           </span>
-                          <span className="font-mono text-[11px] text-[#64748B] shrink-0">
+                          <span className="font-mono text-[11px] text-[#64748B] dark:text-[#94A3B8] shrink-0">
                             {formatRelativeMode(item.mode)}
                           </span>
                         </button>
@@ -229,7 +224,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           <div
             role="tablist"
             aria-label="Lookup mode"
-            className="flex items-center gap-0.5 p-0.5 bg-[#DCE2EC]/80 rounded-lg shrink-0"
+            className="flex items-center gap-0.5 p-0.5 bg-[#DCE2EC]/80 dark:bg-[#1E293B] rounded-lg shrink-0"
           >
             {MODE_OPTIONS.map((opt) => {
               const active = mode === opt.id;
@@ -240,10 +235,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                   type="button"
                   aria-selected={active}
                   onClick={() => onModeChange(opt.id)}
-                  className={`px-2.5 sm:px-3 py-1 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] ${
+                  className={`px-2.5 sm:px-3 py-1 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] dark:focus-visible:ring-[#818CF8] ${
                     active
-                      ? 'bg-white text-[#3730A3] font-semibold shadow-xs'
-                      : 'text-[#475569] hover:text-[#0F172A]'
+                      ? 'bg-white dark:bg-[#0F172A] text-[#3730A3] dark:text-[#A5B4FC] font-semibold shadow-xs'
+                      : 'text-[#475569] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-[#F1F5F9]'
                   }`}
                 >
                   {opt.label}
@@ -272,7 +267,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
             className="relative flex items-center"
           >
             <Search
-              className="w-4 h-4 text-[#64748B] absolute left-3.5 pointer-events-none"
+              className="w-4 h-4 text-[#64748B] dark:text-[#94A3B8] absolute left-3.5 pointer-events-none"
               aria-hidden="true"
             />
             <input
@@ -301,7 +296,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
               autoComplete="off"
               autoCorrect="off"
               spellCheck={false}
-              className="w-full h-11 pl-10 pr-20 bg-white border border-[#CBD5E1] rounded-xl text-[15px] font-medium text-[#0F172A] placeholder:text-[#94A3B8] placeholder:font-normal shadow-xs focus:outline-none focus:border-[#4338CA] focus:ring-2 focus:ring-[#4338CA]/15 transition-all"
+              className="w-full h-11 pl-10 pr-20 bg-white dark:bg-[#161E2E] border border-[#CBD5E1] dark:border-[#293548] rounded-xl text-[15px] font-medium text-[#0F172A] dark:text-[#F1F5F9] placeholder:text-[#94A3B8] dark:placeholder:text-[#64748B] placeholder:font-normal shadow-xs focus:outline-none focus:border-[#4338CA] dark:focus:border-[#818CF8] focus:ring-2 focus:ring-[#4338CA]/15 dark:focus:ring-[#818CF8]/20 transition-all"
             />
 
             <div className="absolute right-1.5 flex items-center gap-1">
@@ -311,7 +306,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                   onClick={onClearInput}
                   title="Clear (Esc)"
                   aria-label="Clear search box"
-                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F5F9] transition-colors"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[#64748B] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-[#F1F5F9] hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B] transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -320,7 +315,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 type="submit"
                 title="Look up (Enter)"
                 aria-label="Submit lookup"
-                className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#1E293B] text-white hover:bg-[#3730A3] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA]"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#1E293B] dark:bg-[#4338CA] text-white hover:bg-[#3730A3] dark:hover:bg-[#4F46E5] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] dark:focus-visible:ring-[#818CF8]"
               >
                 <CornerDownLeft className="w-3.5 h-3.5" />
               </button>
@@ -332,7 +327,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
             <ul
               role="listbox"
               aria-label="Dictionary suggestions"
-              className="absolute left-0 right-0 top-full mt-1 bg-white border border-[#DCE2EC] rounded-xl shadow-lg overflow-hidden z-40 divide-y divide-[#F1F5F9]"
+              className="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-[#161E2E] border border-[#DCE2EC] dark:border-[#293548] rounded-xl shadow-lg overflow-hidden z-40 divide-y divide-[#F1F5F9] dark:divide-[#1E293B]"
             >
               {suggestions.map((suggestion, idx) => {
                 const isHighlighted = idx === highlightedSuggestIndex;
@@ -343,7 +338,6 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                       role="option"
                       aria-selected={isHighlighted}
                       onMouseDown={(e) => {
-                        // Prevent blur flicker before click completes
                         e.preventDefault();
                       }}
                       onClick={() => {
@@ -355,13 +349,13 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                       onMouseEnter={() => onSetHighlightedSuggestIndex(idx)}
                       className={`w-full flex items-center justify-between px-3.5 py-2 text-left text-sm transition-colors ${
                         isHighlighted
-                          ? 'bg-[#EEF2FF] text-[#3730A3] font-medium'
-                          : 'text-[#1E293B] hover:bg-[#F8FAFC]'
+                          ? 'bg-[#EEF2FF] dark:bg-[#1E293B] text-[#3730A3] dark:text-[#A5B4FC] font-medium'
+                          : 'text-[#1E293B] dark:text-[#E2E8F0] hover:bg-[#F8FAFC] dark:hover:bg-[#1A2436]'
                       }`}
                     >
                       <span className="truncate">{suggestion}</span>
                       {isHighlighted && (
-                        <span className="font-mono text-[11px] text-[#4338CA] shrink-0">
+                        <span className="font-mono text-[11px] text-[#4338CA] dark:text-[#818CF8] shrink-0">
                           Enter
                         </span>
                       )}

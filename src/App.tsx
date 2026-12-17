@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Moon, Sun } from 'lucide-react';
 import { CommandBar } from './components/CommandBar';
 import { DefinitionsView } from './components/DefinitionsView';
 import { ThesaurusView } from './components/ThesaurusView';
@@ -11,7 +12,16 @@ import type {
 } from './types';
 
 const RECENT_STORAGE_KEY = 'wordy_recent_entries_v1';
+const THEME_STORAGE_KEY = 'wordy_theme_v1';
 const MAX_RECENT_ITEMS = 40;
+
+function loadInitialDarkMode(): boolean {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
+  } catch {
+    return false;
+  }
+}
 
 const STARTER_WORDS = ['lucid', 'ephemeral', 'resilient', 'give up'];
 
@@ -34,6 +44,7 @@ export default function App() {
   const [enteredWord, setEnteredWord] = useState('');
   const [displayWord, setDisplayWord] = useState('');
   const [mode, setMode] = useState<LookupMode>('synonyms');
+  const [isDark, setIsDark] = useState<boolean>(() => loadInitialDarkMode());
 
   // Navigation Back / Forward stack
   const [historyStack, setHistoryStack] = useState<HistoryNavItem[]>([]);
@@ -99,6 +110,20 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [recentHistory]);
+
+  // Sync dark mode class on <html> and persist preference
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isDark ? '#0B0F17' : '#F3F5F8');
+    }
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, isDark ? 'dark' : 'light');
+    } catch {
+      // Ignore storage errors
+    }
+  }, [isDark]);
 
   // Debounced dictionary autocomplete
   useEffect(() => {
@@ -172,7 +197,8 @@ export default function App() {
         }
       }
     } else {
-      const cached = thesaurusCacheRef.current.get(cacheKey);
+      const thesCacheKey = `${targetMode}:${cacheKey}`;
+      const cached = thesaurusCacheRef.current.get(thesCacheKey);
       if (cached) {
         setThesaurusData(cached);
         setIsLoading(false);
@@ -180,12 +206,13 @@ export default function App() {
       }
       setIsLoading(true);
       try {
-        const res = await fetch(`/api/thesaurus?q=${encodeURIComponent(clean)}`, {
-          signal: controller.signal,
-        });
+        const res = await fetch(
+          `/api/thesaurus?q=${encodeURIComponent(clean)}&mode=${targetMode}`,
+          { signal: controller.signal }
+        );
         if (!res.ok) throw new Error('Could not load thesaurus entries.');
         const data = (await res.json()) as ThesaurusResponse;
-        thesaurusCacheRef.current.set(cacheKey, data);
+        thesaurusCacheRef.current.set(thesCacheKey, data);
         setThesaurusData(data);
       } catch (err) {
         if ((err as Error).name !== 'AbortError') {
@@ -482,7 +509,7 @@ export default function App() {
   const canGoForward = historyIndex >= 0 && historyIndex < historyStack.length - 1;
 
   return (
-    <div className="min-h-screen bg-[#F3F5F8] text-[#0F172A] flex flex-col">
+    <div className="min-h-screen bg-[#F3F5F8] dark:bg-[#0B0F17] text-[#0F172A] dark:text-[#F1F5F9] flex flex-col">
       <CommandBar
         inputValue={inputValue}
         onInputChange={setInputValue}
@@ -507,76 +534,91 @@ export default function App() {
         onSetHistoryOpen={setIsHistoryOpen}
       />
 
-      <main className="flex-1 w-full max-w-[760px] mx-auto px-3 sm:px-5 pt-4">
-        {!displayWord ? (
-          <div className="py-16 sm:py-24 flex flex-col items-center text-center space-y-6">
-            <div className="space-y-1.5 max-w-sm">
-              <p className="text-[15px] font-medium text-[#0F172A]">
-                Enter a word or phrase and press Enter
-              </p>
-              <p className="text-xs text-[#64748B] leading-relaxed">
-                Compares Thesaurus.com and Merriam-Webster side by side. Start typing anytime to jump straight back to the search box.
-              </p>
-            </div>
+      <main className="flex-1 w-full max-w-[760px] mx-auto px-3 sm:px-5 pt-4 flex flex-col">
+        <div className="flex-1">
+          {!displayWord ? (
+            <div className="py-16 sm:py-24 flex flex-col items-center text-center space-y-6">
+              <div className="space-y-1.5 max-w-sm">
+                <p className="text-[15px] font-medium text-[#0F172A] dark:text-[#F1F5F9]">
+                  Enter a word or phrase and press Enter
+                </p>
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
+                  Compares Thesaurus.com and Merriam-Webster side by side. Start typing anytime to jump straight back to the search box.
+                </p>
+              </div>
 
-            <div className="flex flex-wrap justify-center gap-1.5">
-              {STARTER_WORDS.map((word) => (
-                <button
-                  key={word}
-                  type="button"
-                  onClick={() => submitWord(word)}
-                  className="px-3 py-1.5 rounded-lg bg-white border border-[#DCE2EC] text-sm font-medium text-[#1E293B] hover:bg-[#EEF2FF] hover:border-[#A5B4FC] hover:text-[#3730A3] transition-colors cursor-pointer"
-                >
-                  {word}
-                </button>
-              ))}
-            </div>
+              <div className="flex flex-wrap justify-center gap-1.5">
+                {STARTER_WORDS.map((word) => (
+                  <button
+                    key={word}
+                    type="button"
+                    onClick={() => submitWord(word)}
+                    className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#161E2E] border border-[#DCE2EC] dark:border-[#293548] text-sm font-medium text-[#1E293B] dark:text-[#E2E8F0] hover:bg-[#EEF2FF] dark:hover:bg-[#1E293B] hover:border-[#A5B4FC] dark:hover:border-[#6366F1] hover:text-[#3730A3] dark:hover:text-[#A5B4FC] transition-colors cursor-pointer"
+                  >
+                    {word}
+                  </button>
+                ))}
+              </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-[#64748B] pt-2">
-              <span>
-                <kbd className="font-mono px-1.5 py-0.5 bg-white border border-[#DCE2EC] rounded text-[#334155]">
-                  Enter
-                </kbd>{' '}
-                Look up
-              </span>
-              <span>
-                <kbd className="font-mono px-1.5 py-0.5 bg-white border border-[#DCE2EC] rounded text-[#334155]">
-                  Esc
-                </kbd>{' '}
-                Clear &amp; focus
-              </span>
-              <span>
-                <kbd className="font-mono px-1.5 py-0.5 bg-white border border-[#DCE2EC] rounded text-[#334155]">
-                  Alt+←/→
-                </kbd>{' '}
-                Back / Forward
-              </span>
+              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-[#64748B] dark:text-[#94A3B8] pt-2">
+                <span>
+                  <kbd className="font-mono px-1.5 py-0.5 bg-white dark:bg-[#161E2E] border border-[#DCE2EC] dark:border-[#293548] rounded text-[#334155] dark:text-[#CBD5E1]">
+                    Enter
+                  </kbd>{' '}
+                  Look up
+                </span>
+                <span>
+                  <kbd className="font-mono px-1.5 py-0.5 bg-white dark:bg-[#161E2E] border border-[#DCE2EC] dark:border-[#293548] rounded text-[#334155] dark:text-[#CBD5E1]">
+                    Esc
+                  </kbd>{' '}
+                  Clear &amp; focus
+                </span>
+                <span>
+                  <kbd className="font-mono px-1.5 py-0.5 bg-white dark:bg-[#161E2E] border border-[#DCE2EC] dark:border-[#293548] rounded text-[#334155] dark:text-[#CBD5E1]">
+                    Alt+←/→
+                  </kbd>{' '}
+                  Back / Forward
+                </span>
+              </div>
             </div>
-          </div>
-        ) : mode === 'definitions' ? (
-          <DefinitionsView
-            data={definitionsData}
-            displayWord={displayWord}
-            enteredWord={enteredWord}
-            isLoading={isLoading}
-            error={error}
-            onWordClick={handleResultWordClick}
-            onReturnToEntered={handleReturnToEntered}
-            onSelectSuggestion={(sug) => submitWord(sug)}
-          />
-        ) : (
-          <ThesaurusView
-            mode={mode}
-            data={thesaurusData}
-            displayWord={displayWord}
-            enteredWord={enteredWord}
-            isLoading={isLoading}
-            error={error}
-            onWordClick={handleResultWordClick}
-            onReturnToEntered={handleReturnToEntered}
-            onSelectSuggestion={(sug) => submitWord(sug)}
-          />
-        )}
+          ) : mode === 'definitions' ? (
+            <DefinitionsView
+              data={definitionsData}
+              displayWord={displayWord}
+              enteredWord={enteredWord}
+              isLoading={isLoading}
+              error={error}
+              onWordClick={handleResultWordClick}
+              onReturnToEntered={handleReturnToEntered}
+              onSelectSuggestion={(sug) => submitWord(sug)}
+            />
+          ) : (
+            <ThesaurusView
+              mode={mode}
+              data={thesaurusData}
+              displayWord={displayWord}
+              enteredWord={enteredWord}
+              isLoading={isLoading}
+              error={error}
+              onWordClick={handleResultWordClick}
+              onReturnToEntered={handleReturnToEntered}
+              onSelectSuggestion={(sug) => submitWord(sug)}
+            />
+          )}
+        </div>
+
+        {/* Unobtrusive footer after results with icon-only dark mode toggle */}
+        <footer className="py-4 mt-2 border-t border-[#DCE2EC]/70 dark:border-[#1E293B] flex items-center justify-end">
+          <button
+            type="button"
+            onClick={() => setIsDark((prev) => !prev)}
+            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-[#64748B] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-[#F1F5F9] hover:bg-white dark:hover:bg-[#161E2E] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] dark:focus-visible:ring-[#818CF8]"
+          >
+            {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+          </button>
+        </footer>
       </main>
     </div>
   );

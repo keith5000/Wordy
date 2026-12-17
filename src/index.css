@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-serif: "Fraunces", Georgia, Cambria, "Times New Roman", serif;
@@ -14,6 +15,13 @@
     font-family: var(--font-sans);
     background-color: #f3f5f8;
     color: #0f172a;
+  }
+
+  html.dark,
+  html.dark body,
+  html.dark #root {
+    background-color: #0b0f17;
+    color: #f1f5f9;
   }
 
   /* Subtle, clean desktop scrollbars suited for narrow side-by-side layout */
@@ -33,5 +41,13 @@
 
   ::-webkit-scrollbar-thumb:hover {
     background: #94a3b8;
+  }
+
+  html.dark ::-webkit-scrollbar-thumb {
+    background: #334155;
+  }
+
+  html.dark ::-webkit-scrollbar-thumb:hover {
+    background: #475569;
   }
 }

@@ -3,6 +3,7 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import * as cheerio from 'cheerio';
+import { GoogleGenAI } from '@google/genai';
 import type {
   DefinitionEntry,
   DefinitionSense,
@@ -17,6 +18,13 @@ import type {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const ai = process.env.GEMINI_API_KEY
+  ? new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    })
+  : null;
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -112,6 +120,11 @@ function dedupeTokens(tokens: WordToken[]): WordToken[] {
     out.push(t);
   }
   return out;
+}
+
+function isExactWordMatch(resolvedWord: string | undefined, query: string): boolean {
+  if (!resolvedWord) return true;
+  return cleanText(resolvedWord).toLowerCase() === cleanText(query).toLowerCase();
 }
 
 function parseThesaurusCom(html: string, query: string, finalUrl: string): {
@@ -320,12 +333,16 @@ function parseMerriamWebsterThesaurus(html: string, query: string, finalUrl: str
     });
   }
 
+  const h1Raw = cleanText($('h1').first().text());
+  const h1Cleaned = h1Raw.replace(/^Synonyms of\s+/i, '').trim();
+  const resolvedWord = h1Cleaned || query;
+
   return {
     result: {
       id: 'merriam_webster',
       name: 'Merriam-Webster',
       url: finalUrl,
-      resolvedWord: query,
+      resolvedWord,
       senses,
     },
     suggestions: Array.from(new Set(suggestions)).slice(0, 8),
@@ -428,7 +445,7 @@ function parseMerriamWebsterDictionary(html: string, finalUrl: string): {
         const examples: string[] = [];
         sense.find('.ex-sent').each((____, exEl) => {
           const ex = cleanText($(exEl).text());
-          if (ex && examples.length < 2) examples.push(ex);
+          if (ex && !/^[—–-]/.test(ex) && examples.length < 2) examples.push(ex);
         });
 
         senses.push({
@@ -448,7 +465,7 @@ function parseMerriamWebsterDictionary(html: string, finalUrl: string): {
           const examples: string[] = [];
           item.find('.ex-sent').each((___, exEl) => {
             const ex = cleanText($(exEl).text());
-            if (ex && examples.length < 2) examples.push(ex);
+            if (ex && !/^[—–-]/.test(ex) && examples.length < 2) examples.push(ex);
           });
           senses.push({
             number: String(senses.length + 1),
@@ -472,6 +489,30 @@ function parseMerriamWebsterDictionary(html: string, finalUrl: string): {
     });
   });
 
+  const h1Word = cleanText($('h1.hword, h1').first().text());
+  const inSenseExamples = new Set<string>();
+  for (const entry of entries) {
+    for (const sense of entry.senses) {
+      for (const ex of sense.examples) {
+        inSenseExamples.add(ex.toLowerCase());
+      }
+    }
+  }
+
+  const extraExamples: string[] = [];
+  $('.example_sentences .ex-sent, .in-sentences .ex-sent, .on-web .t').each((_, el) => {
+    const text = cleanText($(el).text());
+    if (
+      text &&
+      text.length > 10 &&
+      !inSenseExamples.has(text.toLowerCase()) &&
+      !extraExamples.some((existing) => existing.toLowerCase() === text.toLowerCase()) &&
+      extraExamples.length < 4
+    ) {
+      extraExamples.push(text);
+    }
+  });
+
   if (entries.length === 0) {
     $('.spelling-suggestions a, .spelling-suggestion a').each((_, a) => {
       const text = cleanText($(a).text());
@@ -484,7 +525,9 @@ function parseMerriamWebsterDictionary(html: string, finalUrl: string): {
       id: 'merriam_webster',
       name: 'Merriam-Webster',
       url: finalUrl,
+      resolvedWord: h1Word || undefined,
       entries,
+      extraExamples: extraExamples.length > 0 ? extraExamples : undefined,
     },
     suggestions: Array.from(new Set(suggestions)).slice(0, 8),
     phonetic: globalPhonetic || undefined,
@@ -494,77 +537,131 @@ function parseMerriamWebsterDictionary(html: string, finalUrl: string): {
 
 function parseDictionaryCom(html: string, finalUrl: string): DefinitionSourceResult {
   const $ = cheerio.load(html);
+  const h1Word = cleanText($('h1').first().text());
   const entries: DefinitionEntry[] = [];
-  const seenPos = new Set<string>();
+  const seenKeys = new Set<string>();
 
-  $('section[data-type="word-definitions"] > div, [data-type="word-definition-content"]').each((_, secEl) => {
-    const sec = $(secEl);
-    const posRaw = cleanText(sec.find('.luna-pos, h3, [class*="pos"]').first().text());
+  // Primary modern Dictionary.com structure (.box-posb)
+  $('.box-posb').each((_, boxEl) => {
+    const box = $(boxEl);
+    const posRaw = cleanText(box.find('h2, h3, [class*="pos"], [class*="header"]').first().text());
     const pos = normalizePos(posRaw.split(',')[0] || '');
 
     const senses: DefinitionSense[] = [];
-    sec.find('ol > li').each((idx, liEl) => {
+    box.find('ol > li').each((idx, liEl) => {
       const li = $(liEl);
-      const clone = li.clone();
       const examples: string[] = [];
-      clone.find('.luna-example, [class*="example"]').each((__, exEl) => {
+      li.find('blockquote.box-examples, [class*="example"], .luna-example').each((__, exEl) => {
         const ex = cleanText($(exEl).text());
-        if (ex) examples.push(ex);
+        if (ex && !examples.includes(ex) && examples.length < 2) {
+          examples.push(ex);
+        }
       });
-      clone.find('.luna-example, [class*="example"], [class*="synonym"]').remove();
-      const defText = cleanText(clone.text()).replace(/^\d+\.\s*/, '');
-      if (defText && senses.length < 10) {
+
+      const clone = li.clone();
+      clone
+        .find('blockquote.box-examples, [class*="example"], .luna-example, [class*="synonym"], .definition-image-container, ol')
+        .remove();
+      const defEl = clone.find('p.txt-variant-label-short').first();
+      const defText = cleanText(defEl.length ? defEl.text() : clone.text()).replace(/^\d+\.\s*/, '');
+
+      if (defText && defText.length > 2 && senses.length < 10) {
         senses.push({
           number: String(idx + 1),
           definition: defText,
-          examples: examples.slice(0, 2),
+          examples,
         });
       }
     });
 
-    if (senses.length > 0 && !seenPos.has(pos + senses[0].definition)) {
-      seenPos.add(pos + senses[0].definition);
-      entries.push({
-        partOfSpeech: pos || 'definition',
-        senses,
-      });
+    if (senses.length > 0) {
+      const key = `${pos}|${senses[0].definition}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        entries.push({
+          partOfSpeech: pos || 'definition',
+          senses,
+        });
+      }
     }
   });
 
-  // Fallback on <ol> blocks if structure differs
+  // Fallback legacy structure
   if (entries.length === 0) {
-    $('ol')
-      .slice(0, 4)
-      .each((__, olEl) => {
-        const ol = $(olEl);
-        const prevPos = normalizePos(ol.prevAll('h2, h3, span, div').first().text().split(/\s+/)[0] || '');
-        const senses: DefinitionSense[] = [];
-        ol.children('li')
-          .slice(0, 8)
-          .each((idx, liEl) => {
-            const text = cleanText($(liEl).text());
-            if (text && text.length > 3 && !text.toLowerCase().includes('cookie')) {
-              senses.push({
-                number: String(idx + 1),
-                definition: text,
-                examples: [],
-              });
-            }
-          });
-        if (senses.length > 0) {
-          entries.push({
-            partOfSpeech: prevPos || 'definition',
-            senses,
+    $('section[data-type="word-definitions"] > div, [data-type="word-definition-content"]').each((_, secEl) => {
+      const sec = $(secEl);
+      const posRaw = cleanText(sec.find('.luna-pos, h3, [class*="pos"]').first().text());
+      const pos = normalizePos(posRaw.split(',')[0] || '');
+
+      const senses: DefinitionSense[] = [];
+      sec.find('ol > li').each((idx, liEl) => {
+        const li = $(liEl);
+        const clone = li.clone();
+        const examples: string[] = [];
+        clone.find('.luna-example, [class*="example"], blockquote').each((__, exEl) => {
+          const ex = cleanText($(exEl).text());
+          if (ex && examples.length < 2) examples.push(ex);
+        });
+        clone.find('.luna-example, [class*="example"], [class*="synonym"], blockquote').remove();
+        const defText = cleanText(clone.text()).replace(/^\d+\.\s*/, '');
+        if (defText && senses.length < 10) {
+          senses.push({
+            number: String(idx + 1),
+            definition: defText,
+            examples,
           });
         }
       });
+
+      if (senses.length > 0 && !seenKeys.has(pos + senses[0].definition)) {
+        seenKeys.add(pos + senses[0].definition);
+        entries.push({
+          partOfSpeech: pos || 'definition',
+          senses,
+        });
+      }
+    });
   }
+
+  const inSenseExamples = new Set<string>();
+  for (const entry of entries) {
+    for (const sense of entry.senses) {
+      for (const ex of sense.examples) {
+        inSenseExamples.add(ex.toLowerCase());
+      }
+    }
+  }
+
+  const extraExamples: string[] = [];
+  $('.sec-example-sentences blockquote.box-examples, .example-sentences blockquote.box-examples').each((_, el) => {
+    const box = $(el);
+    const txtEl = box.find('p.txt-example').first();
+    let ex = '';
+    if (txtEl.length) {
+      ex = cleanText(txtEl.text());
+    } else {
+      const clone = box.clone();
+      clone.find('.txt-source, cite').remove();
+      ex = cleanText(clone.text());
+    }
+    if (
+      ex &&
+      ex.length > 10 &&
+      !inSenseExamples.has(ex.toLowerCase()) &&
+      !extraExamples.some((existing) => existing.toLowerCase() === ex.toLowerCase()) &&
+      extraExamples.length < 4
+    ) {
+      extraExamples.push(ex);
+    }
+  });
 
   return {
     id: 'dictionary_com',
     name: 'Dictionary.com',
     url: finalUrl,
+    resolvedWord: h1Word || undefined,
     entries,
+    extraExamples: extraExamples.length > 0 ? extraExamples : undefined,
   };
 }
 
@@ -663,14 +760,241 @@ async function startServer() {
     }
   });
 
+async function fetchGeminiThesaurus(
+  query: string,
+  mode: 'synonyms' | 'antonyms'
+): Promise<ThesaurusSourceResult | null> {
+  if (!ai) return null;
+  try {
+    const prompt = mode === 'synonyms' ? `synonyms for ${query}` : `antonyms for ${query}`;
+    const interaction = await ai.interactions.create({
+      model: 'gemini-3.5-flash-lite',
+      input: prompt,
+      system_instruction:
+        'You are a concise, accurate English thesaurus covering standard words, idioms, multi-word phrases, and modern slang. Group results by sense and register. Return only natural, directly substitutable words or short phrases.',
+      generation_config: { thinking_level: 'minimal' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            senses: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  partOfSpeech: { type: 'string' },
+                  meaning: { type: 'string' },
+                  words: {
+                    type: 'array',
+                    items: { type: 'string' },
+                  },
+                },
+                required: ['partOfSpeech', 'meaning', 'words'],
+              },
+            },
+          },
+          required: ['senses'],
+        },
+      },
+    });
+
+    const raw = interaction.output_text?.trim();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      senses?: Array<{ partOfSpeech?: string; meaning?: string; words?: string[] }>;
+    };
+
+    const senses: ThesaurusSense[] = (parsed.senses || [])
+      .map((s) => {
+        const tokens = dedupeTokens(
+          (s.words || [])
+            .map((w) => cleanText(w))
+            .filter((w) => w && w.toLowerCase() !== query.toLowerCase())
+            .map((w, idx) => ({
+              word: w,
+              strength: (idx < 6 ? 'strongest' : 'strong') as WordStrength,
+            }))
+        );
+        return {
+          partOfSpeech: normalizePos(s.partOfSpeech || ''),
+          meaning: cleanText(s.meaning || ''),
+          synonyms: mode === 'synonyms' ? tokens : [],
+          antonyms: mode === 'antonyms' ? tokens : [],
+        };
+      })
+      .filter((s) => (mode === 'synonyms' ? s.synonyms.length > 0 : s.antonyms.length > 0));
+
+    if (senses.length === 0) return null;
+
+    return {
+      id: 'gemini',
+      name: 'Google Gemini',
+      url: 'https://gemini.google.com/',
+      resolvedWord: query,
+      senses,
+    };
+  } catch (err) {
+    console.error('Gemini thesaurus fallback failed:', err);
+    return null;
+  }
+}
+
+async function fetchGeminiDefinition(query: string): Promise<DefinitionSourceResult | null> {
+  if (!ai) return null;
+  try {
+    const interaction = await ai.interactions.create({
+      model: 'gemini-3.5-flash-lite',
+      input: `definition of ${query}`,
+      system_instruction:
+        'You are a concise, accurate English dictionary covering standard vocabulary, idioms, phrases, and modern slang. Provide clear definitions and at least 3 natural example sentences showing the term in real context.',
+      generation_config: { thinking_level: 'minimal' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            entries: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  partOfSpeech: { type: 'string' },
+                  senses: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        definition: { type: 'string' },
+                        examples: {
+                          type: 'array',
+                          items: { type: 'string' },
+                        },
+                      },
+                      required: ['definition', 'examples'],
+                    },
+                  },
+                },
+                required: ['partOfSpeech', 'senses'],
+              },
+            },
+          },
+          required: ['entries'],
+        },
+      },
+    });
+
+    const raw = interaction.output_text?.trim();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      entries?: Array<{
+        partOfSpeech?: string;
+        senses?: Array<{ definition?: string; examples?: string[] }>;
+      }>;
+    };
+
+    const entries: DefinitionEntry[] = (parsed.entries || [])
+      .map((entry) => ({
+        partOfSpeech: normalizePos(entry.partOfSpeech || '') || 'phrase',
+        senses: (entry.senses || [])
+          .filter((s) => cleanText(s.definition || ''))
+          .map((s, idx) => ({
+            number: String(idx + 1),
+            definition: cleanText(s.definition || ''),
+            examples: (s.examples || []).map((ex) => cleanText(ex)).filter(Boolean),
+          })),
+      }))
+      .filter((e) => e.senses.length > 0);
+
+    if (entries.length === 0) return null;
+
+    return {
+      id: 'gemini',
+      name: 'Google Gemini',
+      url: 'https://gemini.google.com/',
+      resolvedWord: query,
+      entries,
+    };
+  } catch (err) {
+    console.error('Gemini definition fallback failed:', err);
+    return null;
+  }
+}
+
+async function fetchGeminiExamples(query: string): Promise<string[]> {
+  if (!ai) return [];
+  try {
+    const interaction = await ai.interactions.create({
+      model: 'gemini-3.5-flash-lite',
+      input: `Give at least 3 natural example sentences using "${query}".`,
+      system_instruction:
+        'Provide 3 to 4 concise, varied, natural English sentences demonstrating how the word or phrase is used.',
+      generation_config: { thinking_level: 'minimal' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            examples: {
+              type: 'array',
+              items: { type: 'string' },
+            },
+          },
+          required: ['examples'],
+        },
+      },
+    });
+
+    const raw = interaction.output_text?.trim();
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as { examples?: string[] };
+    return (parsed.examples || []).map((e) => cleanText(e)).filter(Boolean).slice(0, 4);
+  } catch (err) {
+    console.error('Gemini examples fallback failed:', err);
+    return [];
+  }
+}
+
+function countThesaurusModeTokens(
+  source: ThesaurusSourceResult,
+  mode: 'synonyms' | 'antonyms'
+): number {
+  return source.senses.reduce(
+    (sum, sense) => sum + (mode === 'synonyms' ? sense.synonyms.length : sense.antonyms.length),
+    0
+  );
+}
+
+function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
+  let count = 0;
+  for (const s of sources) {
+    for (const entry of s.entries) {
+      for (const sense of entry.senses) {
+        count += sense.examples.length;
+      }
+    }
+    count += s.extraExamples?.length || 0;
+  }
+  return count;
+}
+
   app.get('/api/thesaurus', async (req, res) => {
     const q = cleanText(String(req.query.q || ''));
+    const modeParam = String(req.query.mode || 'synonyms').toLowerCase();
+    const mode: 'synonyms' | 'antonyms' = modeParam === 'antonyms' ? 'antonyms' : 'synonyms';
+
     if (!q) {
       res.status(400).json({ error: 'Missing query parameter q' });
       return;
     }
 
-    const cacheKey = q.toLowerCase();
+    const cacheKey = `${mode}:${q.toLowerCase()}`;
     const cached = thesaurusCache.get(cacheKey);
     if (cached) {
       res.json(cached);
@@ -722,12 +1046,27 @@ async function startServer() {
       mwResult.error = 'Could not reach Merriam-Webster';
     }
 
-    // Order is strictly Thesaurus.com first, Merriam-Webster second
+    // Order for standard sources is strictly Thesaurus.com first, Merriam-Webster second
     const sources: ThesaurusSourceResult[] = [thesaurusResult, mwResult];
 
-    // If either primary source returned 0 senses (e.g. multi-word phrase or specialized word),
-    // supplement with Datamuse (WordNet) as a 3rd source.
-    if (thesaurusResult.senses.length === 0 || mwResult.senses.length === 0) {
+    // Check if either primary source has results in the active mode for the exact term
+    const hasExactPrimaryResults = [thesaurusResult, mwResult].some(
+      (src) =>
+        countThesaurusModeTokens(src, mode) > 0 && isExactWordMatch(src.resolvedWord, q)
+    );
+
+    if (!hasExactPrimaryResults) {
+      const [geminiResult, datamuseResult] = await Promise.all([
+        fetchGeminiThesaurus(q, mode),
+        fetchDatamuseFallback(q),
+      ]);
+      if (datamuseResult && countThesaurusModeTokens(datamuseResult, mode) > 0) {
+        sources.push(datamuseResult);
+      }
+      if (geminiResult) {
+        sources.unshift(geminiResult);
+      }
+    } else if (thesaurusResult.senses.length === 0 || mwResult.senses.length === 0) {
       const datamuseResult = await fetchDatamuseFallback(q);
       if (datamuseResult) {
         sources.push(datamuseResult);
@@ -736,7 +1075,7 @@ async function startServer() {
 
     // If no senses anywhere and no suggestions yet, fetch Datamuse spelling suggestions
     let finalSuggestions = Array.from(new Set(suggestions)).slice(0, 8);
-    if (sources.every((s) => s.senses.length === 0) && finalSuggestions.length === 0) {
+    if (sources.every((s) => countThesaurusModeTokens(s, mode) === 0) && finalSuggestions.length === 0) {
       try {
         const sugRes = await fetchWithTimeout(
           `https://api.datamuse.com/sug?s=${encodeURIComponent(q)}&max=6`,
@@ -744,7 +1083,9 @@ async function startServer() {
         );
         if (sugRes.ok) {
           const sugData = (await sugRes.json()) as Array<{ word: string }>;
-          finalSuggestions = sugData.map((d) => d.word).filter((w) => w.toLowerCase() !== cacheKey);
+          finalSuggestions = sugData
+            .map((d) => d.word)
+            .filter((w) => w.toLowerCase() !== q.toLowerCase());
         }
       } catch {
         // Ignore suggestion fallback failure
@@ -833,6 +1174,31 @@ async function startServer() {
       }
     }
 
+    // Check if any source returned definitions for the exact term
+    const hasExactDefinition = sources.some(
+      (s) => s.entries.length > 0 && isExactWordMatch(s.resolvedWord, q)
+    );
+
+    let examplesSection: DefinitionsResponse['examplesSection'];
+
+    if (!hasExactDefinition) {
+      const geminiDef = await fetchGeminiDefinition(q);
+      if (geminiDef) {
+        sources.unshift(geminiDef);
+      }
+    }
+
+    // Ensure Definitions mode has examples (at least 3 if existing sources lack them)
+    if (countDefinitionExamples(sources) < 3) {
+      const geminiExamples = await fetchGeminiExamples(q);
+      if (geminiExamples.length > 0) {
+        examplesSection = {
+          sourceName: 'Google Gemini',
+          examples: geminiExamples,
+        };
+      }
+    }
+
     let finalSuggestions = Array.from(new Set(suggestions)).slice(0, 8);
     if (sources.every((s) => s.entries.length === 0) && finalSuggestions.length === 0) {
       try {
@@ -854,6 +1220,7 @@ async function startServer() {
       phonetic,
       audioUrl,
       sources,
+      examplesSection,
       suggestions: finalSuggestions,
     };
 

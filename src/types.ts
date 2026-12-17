@@ -16,7 +16,7 @@ export interface ThesaurusSense {
 }
 
 export interface ThesaurusSourceResult {
-  id: 'thesaurus_com' | 'merriam_webster' | 'datamuse';
+  id: 'gemini' | 'thesaurus_com' | 'merriam_webster' | 'datamuse';
   name: string;
   url: string;
   resolvedWord?: string;
@@ -45,11 +45,12 @@ export interface DefinitionEntry {
 }
 
 export interface DefinitionSourceResult {
-  id: 'merriam_webster' | 'dictionary_com' | 'free_dictionary';
+  id: 'gemini' | 'merriam_webster' | 'dictionary_com' | 'free_dictionary';
   name: string;
   url: string;
   resolvedWord?: string;
   entries: DefinitionEntry[];
+  extraExamples?: string[];
   error?: string;
 }
 
@@ -58,6 +59,10 @@ export interface DefinitionsResponse {
   phonetic?: string;
   audioUrl?: string;
   sources: DefinitionSourceResult[];
+  examplesSection?: {
+    sourceName: string;
+    examples: string[];
+  };
   suggestions: string[];
 }
 
