@@ -791,49 +791,106 @@ async function startServer() {
     }
   });
 
+const GEMINI_TIMEOUT_MS = 30000;
+
+function formatGeminiError(err: unknown): string {
+  if (!err) return 'Unknown Google Gemini error.';
+  if (err instanceof Error && err.name === 'GeminiTimeoutError') {
+    return err.message;
+  }
+  const anyErr = err as { status?: number; message?: string };
+  const status = anyErr.status;
+  const msg = anyErr.message || String(err);
+
+  if (status === 429 || /429|quota|rate limit|resource_exhausted/i.test(msg)) {
+    return 'Google Gemini rate limit or quota exceeded (429).';
+  }
+  if (status === 401 || status === 403 || /api key|permission|unauthorized|forbidden/i.test(msg)) {
+    return 'Google Gemini API key is invalid or lacks permission.';
+  }
+  if (
+    status === 503 ||
+    status === 500 ||
+    status === 502 ||
+    status === 504 ||
+    /overloaded|unavailable/i.test(msg)
+  ) {
+    return `Google Gemini service is temporarily unavailable${status ? ` (${status})` : ''}.`;
+  }
+  return msg.length > 160 ? `${msg.slice(0, 157)}...` : msg;
+}
+
+async function runWithTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  timeoutMessage: string
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error(timeoutMessage);
+      err.name = 'GeminiTimeoutError';
+      reject(err);
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([promise, timeoutPromise]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function fetchGeminiThesaurus(
   query: string,
   mode: 'synonyms' | 'antonyms'
-): Promise<ThesaurusSourceResult | null> {
-  if (!ai) return null;
+): Promise<{ source: ThesaurusSourceResult | null; error?: string }> {
+  if (!ai) {
+    return { source: null, error: 'GEMINI_API_KEY is not configured on the server.' };
+  }
   try {
     const prompt = mode === 'synonyms' ? `synonyms for ${query}` : `antonyms for ${query}`;
-    const interaction = await ai.interactions.create({
-      model: 'gemini-3.5-flash-lite',
-      input: prompt,
-      system_instruction:
-        'You are a concise, accurate English thesaurus covering standard words, idioms, multi-word phrases, and modern slang. Group results by sense and register. Return only natural, directly substitutable words or short phrases.',
-      generation_config: { thinking_level: 'minimal' },
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            senses: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  partOfSpeech: { type: 'string' },
-                  meaning: { type: 'string' },
-                  words: {
-                    type: 'array',
-                    items: { type: 'string' },
+    const interaction = await runWithTimeout(
+      ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        input: prompt,
+        system_instruction:
+          'You are a concise, accurate English thesaurus covering standard words, idioms, multi-word phrases, and modern slang. Group results by sense and register. Return only natural, directly substitutable words or short phrases.',
+        generation_config: { thinking_level: 'minimal' },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              senses: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    partOfSpeech: { type: 'string' },
+                    meaning: { type: 'string' },
+                    words: {
+                      type: 'array',
+                      items: { type: 'string' },
+                    },
                   },
+                  required: ['partOfSpeech', 'meaning', 'words'],
                 },
-                required: ['partOfSpeech', 'meaning', 'words'],
               },
             },
+            required: ['senses'],
           },
-          required: ['senses'],
         },
-      },
-    });
+      }),
+      GEMINI_TIMEOUT_MS,
+      'Google Gemini request timed out after 30 seconds.'
+    );
 
     const raw = interaction.output_text?.trim();
-    if (!raw) return null;
+    if (!raw) {
+      return { source: null, error: 'Google Gemini returned an empty response.' };
+    }
     const parsed = JSON.parse(raw) as {
       senses?: Array<{ partOfSpeech?: string; meaning?: string; words?: string[] }>;
     };
@@ -858,71 +915,85 @@ async function fetchGeminiThesaurus(
       })
       .filter((s) => (mode === 'synonyms' ? s.synonyms.length > 0 : s.antonyms.length > 0));
 
-    if (senses.length === 0) return null;
+    if (senses.length === 0) {
+      return { source: null, error: `Google Gemini found no ${mode} for "${query}".` };
+    }
 
     return {
-      id: 'gemini',
-      name: 'Google Gemini',
-      url: 'https://gemini.google.com/',
-      resolvedWord: query,
-      senses,
-      prompt,
+      source: {
+        id: 'gemini',
+        name: 'Google Gemini',
+        url: 'https://gemini.google.com/',
+        resolvedWord: query,
+        senses,
+        prompt,
+      },
     };
   } catch (err) {
     console.error('Gemini thesaurus fallback failed:', err);
-    return null;
+    return { source: null, error: formatGeminiError(err) };
   }
 }
 
-async function fetchGeminiDefinition(query: string): Promise<DefinitionSourceResult | null> {
-  if (!ai) return null;
+async function fetchGeminiDefinition(
+  query: string
+): Promise<{ source: DefinitionSourceResult | null; error?: string }> {
+  if (!ai) {
+    return { source: null, error: 'GEMINI_API_KEY is not configured on the server.' };
+  }
   try {
     const prompt = `definition of ${query}`;
-    const interaction = await ai.interactions.create({
-      model: 'gemini-3.5-flash-lite',
-      input: prompt,
-      system_instruction:
-        'You are a concise, accurate English dictionary covering standard vocabulary, idioms, phrases, and modern slang. Provide clear definitions and at least 3 natural example sentences showing the term in real context.',
-      generation_config: { thinking_level: 'minimal' },
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            entries: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  partOfSpeech: { type: 'string' },
-                  senses: {
-                    type: 'array',
-                    items: {
-                      type: 'object',
-                      properties: {
-                        definition: { type: 'string' },
-                        examples: {
-                          type: 'array',
-                          items: { type: 'string' },
+    const interaction = await runWithTimeout(
+      ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        input: prompt,
+        system_instruction:
+          'You are a concise, accurate English dictionary covering standard vocabulary, idioms, phrases, and modern slang. Provide clear definitions and at least 3 natural example sentences showing the term in real context.',
+        generation_config: { thinking_level: 'minimal' },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              entries: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    partOfSpeech: { type: 'string' },
+                    senses: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          definition: { type: 'string' },
+                          examples: {
+                            type: 'array',
+                            items: { type: 'string' },
+                          },
                         },
+                        required: ['definition', 'examples'],
                       },
-                      required: ['definition', 'examples'],
                     },
                   },
+                  required: ['partOfSpeech', 'senses'],
                 },
-                required: ['partOfSpeech', 'senses'],
               },
             },
+            required: ['entries'],
           },
-          required: ['entries'],
         },
-      },
-    });
+      }),
+      GEMINI_TIMEOUT_MS,
+      'Google Gemini request timed out after 30 seconds.'
+    );
 
     const raw = interaction.output_text?.trim();
-    if (!raw) return null;
+    if (!raw) {
+      return { source: null, error: 'Google Gemini returned an empty response.' };
+    }
     const parsed = JSON.parse(raw) as {
       entries?: Array<{
         partOfSpeech?: string;
@@ -943,19 +1014,23 @@ async function fetchGeminiDefinition(query: string): Promise<DefinitionSourceRes
       }))
       .filter((e) => e.senses.length > 0);
 
-    if (entries.length === 0) return null;
+    if (entries.length === 0) {
+      return { source: null, error: `Google Gemini found no definitions for "${query}".` };
+    }
 
     return {
-      id: 'gemini',
-      name: 'Google Gemini',
-      url: 'https://gemini.google.com/',
-      resolvedWord: query,
-      entries,
-      prompt,
+      source: {
+        id: 'gemini',
+        name: 'Google Gemini',
+        url: 'https://gemini.google.com/',
+        resolvedWord: query,
+        entries,
+        prompt,
+      },
     };
   } catch (err) {
     console.error('Gemini definition fallback failed:', err);
-    return null;
+    return { source: null, error: formatGeminiError(err) };
   }
 }
 
@@ -1096,20 +1171,34 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
     );
 
     if (!hasExactPrimaryResults) {
-      const [geminiResult, datamuseResult] = await Promise.all([
+      const [{ source: geminiResult }, datamuseResult] = await Promise.all([
         fetchGeminiThesaurus(q, mode),
         fetchDatamuseFallback(q),
       ]);
       if (datamuseResult && countThesaurusModeTokens(datamuseResult, mode) > 0) {
         sources.push(datamuseResult);
+      } else {
+        sources.push({
+          id: 'datamuse',
+          name: 'Datamuse (WordNet)',
+          url: 'https://www.datamuse.com/',
+          senses: [],
+        });
       }
       if (geminiResult) {
         sources.unshift(geminiResult);
       }
     } else if (thesaurusResult.senses.length === 0 || mwResult.senses.length === 0) {
       const datamuseResult = await fetchDatamuseFallback(q);
-      if (datamuseResult) {
+      if (datamuseResult && countThesaurusModeTokens(datamuseResult, mode) > 0) {
         sources.push(datamuseResult);
+      } else {
+        sources.push({
+          id: 'datamuse',
+          name: 'Datamuse (WordNet)',
+          url: 'https://www.datamuse.com/',
+          senses: [],
+        });
       }
     }
 
@@ -1222,7 +1311,7 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
     let examplesSection: DefinitionsResponse['examplesSection'];
 
     if (!hasExactDefinition) {
-      const geminiDef = await fetchGeminiDefinition(q);
+      const { source: geminiDef } = await fetchGeminiDefinition(q);
       if (geminiDef) {
         sources.unshift(geminiDef);
       }
@@ -1386,12 +1475,20 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
         });
       }
 
-      const geminiPromise = fetchGeminiThesaurus(q, mode).then((geminiResult) => {
+      const geminiPromise = fetchGeminiThesaurus(q, mode).then(({ source: geminiResult, error: geminiError }) => {
         if (geminiResult) {
           sources.unshift(geminiResult);
           emit({ type: 'source', source: geminiResult, placement: 'first' });
         } else if (ai) {
-          emit({ type: 'remove_pending', id: 'gemini' });
+          const errSource: ThesaurusSourceResult = {
+            id: 'gemini',
+            name: 'Google Gemini',
+            url: 'https://gemini.google.com/',
+            senses: [],
+            error: geminiError || 'Could not load Google Gemini results.',
+          };
+          sources.unshift(errSource);
+          emit({ type: 'source', source: errSource, placement: 'first' });
         }
         return geminiResult;
       });
@@ -1400,6 +1497,15 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
         if (datamuseResult && countThesaurusModeTokens(datamuseResult, mode) > 0) {
           sources.push(datamuseResult);
           emit({ type: 'source', source: datamuseResult, placement: 'end' });
+        } else {
+          const emptyDatamuse: ThesaurusSourceResult = {
+            id: 'datamuse',
+            name: 'Datamuse (WordNet)',
+            url: 'https://www.datamuse.com/',
+            senses: [],
+          };
+          sources.push(emptyDatamuse);
+          emit({ type: 'source', source: emptyDatamuse, placement: 'end' });
         }
         return datamuseResult;
       });
@@ -1410,6 +1516,15 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
       if (datamuseResult && countThesaurusModeTokens(datamuseResult, mode) > 0) {
         sources.push(datamuseResult);
         emit({ type: 'source', source: datamuseResult, placement: 'end' });
+      } else {
+        const emptyDatamuse: ThesaurusSourceResult = {
+          id: 'datamuse',
+          name: 'Datamuse (WordNet)',
+          url: 'https://www.datamuse.com/',
+          senses: [],
+        };
+        sources.push(emptyDatamuse);
+        emit({ type: 'source', source: emptyDatamuse, placement: 'end' });
       }
     }
 
@@ -1446,7 +1561,10 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
       suggestions: finalSuggestions,
     };
 
-    thesaurusCache.set(cacheKey, payload);
+    const hasGeminiError = sources.some((s) => s.id === 'gemini' && Boolean(s.error));
+    if (!hasGeminiError) {
+      thesaurusCache.set(cacheKey, payload);
+    }
     emit({ type: 'done' });
     if (!res.writableEnded) res.end();
   });
@@ -1567,14 +1685,17 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
       }
       if (!phonetic && freeDictOutcome.phonetic) phonetic = freeDictOutcome.phonetic;
       if (!audioUrl && freeDictOutcome.audioUrl) audioUrl = freeDictOutcome.audioUrl;
-      if (
-        freeDictOutcome.source &&
-        (mwResult.entries.length === 0 || dictComResult.entries.length === 0)
-      ) {
-        sources.push(freeDictOutcome.source);
+      if (mwResult.entries.length === 0 || dictComResult.entries.length === 0) {
+        const freeDictSource: DefinitionSourceResult = freeDictOutcome.source || {
+          id: 'free_dictionary',
+          name: 'Wiktionary (Free Dictionary)',
+          url: `https://en.wiktionary.org/wiki/${encodeURIComponent(q)}`,
+          entries: [],
+        };
+        sources.push(freeDictSource);
         emit({
           type: 'source',
-          source: freeDictOutcome.source,
+          source: freeDictSource,
           phonetic,
           audioUrl,
           placement: 'end',
@@ -1596,12 +1717,20 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
         url: 'https://gemini.google.com/',
         placement: 'first',
       });
-      const geminiDef = await fetchGeminiDefinition(q);
+      const { source: geminiDef, error: geminiError } = await fetchGeminiDefinition(q);
       if (geminiDef) {
         sources.unshift(geminiDef);
         emit({ type: 'source', source: geminiDef, placement: 'first' });
       } else {
-        emit({ type: 'remove_pending', id: 'gemini' });
+        const errSource: DefinitionSourceResult = {
+          id: 'gemini',
+          name: 'Google Gemini',
+          url: 'https://gemini.google.com/',
+          entries: [],
+          error: geminiError || 'Could not load Google Gemini results.',
+        };
+        sources.unshift(errSource);
+        emit({ type: 'source', source: errSource, placement: 'first' });
       }
     }
 
@@ -1657,9 +1786,51 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
       suggestions: finalSuggestions,
     };
 
-    definitionsCache.set(cacheKey, payload);
+    const hasGeminiError = sources.some((s) => s.id === 'gemini' && Boolean(s.error));
+    if (!hasGeminiError) {
+      definitionsCache.set(cacheKey, payload);
+    }
     emit({ type: 'done' });
     if (!res.writableEnded) res.end();
+  });
+
+  app.get('/api/thesaurus/more', async (req, res) => {
+    const q = cleanText(String(req.query.q || ''));
+    if (!q) {
+      res.status(400).json({ error: 'Missing query parameter q' });
+      return;
+    }
+
+    const datamuseResult = await fetchDatamuseFallback(q);
+    const source: ThesaurusSourceResult = datamuseResult || {
+      id: 'datamuse',
+      name: 'Datamuse (WordNet)',
+      url: 'https://www.datamuse.com/',
+      senses: [],
+    };
+    res.json({ sources: [source], hasMore: false });
+  });
+
+  app.get('/api/definitions/more', async (req, res) => {
+    const q = cleanText(String(req.query.q || ''));
+    if (!q) {
+      res.status(400).json({ error: 'Missing query parameter q' });
+      return;
+    }
+
+    const outcome = await fetchFreeDictionaryFallback(q);
+    const source: DefinitionSourceResult = outcome.source || {
+      id: 'free_dictionary',
+      name: 'Wiktionary (Free Dictionary)',
+      url: `https://en.wiktionary.org/wiki/${encodeURIComponent(q)}`,
+      entries: [],
+    };
+    res.json({
+      sources: [source],
+      phonetic: outcome.phonetic,
+      audioUrl: outcome.audioUrl,
+      hasMore: false,
+    });
   });
 
   app.get('/api/thesaurus/gemini', async (req, res) => {
@@ -1672,8 +1843,8 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
       return;
     }
 
-    const source = await fetchGeminiThesaurus(q, mode);
-    res.json({ source });
+    const { source, error } = await fetchGeminiThesaurus(q, mode);
+    res.json({ source, error });
   });
 
   app.get('/api/definitions/gemini', async (req, res) => {
@@ -1683,8 +1854,8 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
       return;
     }
 
-    const source = await fetchGeminiDefinition(q);
-    res.json({ source });
+    const { source, error } = await fetchGeminiDefinition(q);
+    res.json({ source, error });
   });
 
   app.get('/favicon.ico', (_req, res, next) => {

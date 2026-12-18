@@ -65,10 +65,6 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
         <dl className="divide-y divide-[#F2EFE9] dark:divide-[#2E2822] text-xs">
           <div className="py-2 flex items-center justify-between gap-3">
             <dt className="text-[#6E655B] dark:text-[#9E9487]">Author</dt>
-            <dd className="font-medium text-[#26231F] dark:text-[#F1EAE0]">Keith Vile</dd>
-          </div>
-          <div className="py-2 flex items-center justify-between gap-3">
-            <dt className="text-[#6E655B] dark:text-[#9E9487]">Website</dt>
             <dd>
               <a
                 href="https://keithvile.substack.com"
@@ -76,7 +72,7 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 font-medium text-[#783B25] dark:text-[#E3A48A] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70] rounded"
               >
-                <span>keithvile.substack.com</span>
+                <span>Keith Vile</span>
                 <ExternalLink className="w-3 h-3 shrink-0" />
               </a>
             </dd>

@@ -16,6 +16,7 @@ interface ThesaurusViewProps {
   onWordClick: (word: string) => void;
   onReturnToEntered: () => void;
   onSelectSuggestion: (word: string) => void;
+  onLoadMoreSources?: () => void;
   onLoadAiResults?: () => void;
 }
 
@@ -52,9 +53,9 @@ function tokenButtonClass(strength?: string): string {
     return 'bg-white dark:bg-[#221D18] border border-[#DDD6CA] dark:border-[#3D352B] text-[#26231F] dark:text-[#F1EAE0] font-semibold shadow-[0_1px_1px_rgba(38,35,31,0.03)] hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A]';
   }
   if (strength === 'weak') {
-    return 'bg-transparent border border-[#EAE5DC] dark:border-[#2E2822] text-[#5C5349] dark:text-[#9E9487] font-normal hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A]';
+    return 'bg-transparent border border-[#EAE5DC] dark:border-[#2E2822] text-[#26231F] dark:text-[#F1EAE0] font-normal hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A]';
   }
-  return 'bg-[#F2EFE9]/90 dark:bg-[#2A241E] border border-transparent text-[#26231F] dark:text-[#EAE1D5] font-medium hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A]';
+  return 'bg-[#F2EFE9]/90 dark:bg-[#2A241E] border border-transparent text-[#26231F] dark:text-[#F1EAE0] font-medium hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A]';
 }
 
 function normalizeClickedMeaningTerm(raw: string, stripAsInInfinitive: boolean): string {
@@ -73,12 +74,12 @@ function renderClickableCommaTerms(
   stripAsInInfinitive: boolean,
   onWordClick: (word: string) => void
 ): React.ReactNode {
-  const parts = termsText.split(/(\s*,\s*)/);
+  const parts = termsText.split(/(\s*[,;]\s*)/);
   return parts.map((part, idx) => {
     if (!part) return null;
-    if (/^\s*,\s*$/.test(part)) {
+    if (/^\s*[,;]\s*$/.test(part)) {
       return (
-        <span key={idx} className="text-[14px] leading-snug text-[#433D36] dark:text-[#D6CDC0]">
+        <span key={idx} className="text-[14px] leading-snug text-[#26231F] dark:text-[#F1EAE0]">
           {part}
         </span>
       );
@@ -86,7 +87,7 @@ function renderClickableCommaTerms(
     const lookupWord = normalizeClickedMeaningTerm(part, stripAsInInfinitive);
     if (!lookupWord) {
       return (
-        <span key={idx} className="text-[14px] leading-snug text-[#433D36] dark:text-[#D6CDC0]">
+        <span key={idx} className="text-[14px] leading-snug text-[#26231F] dark:text-[#F1EAE0]">
           {part}
         </span>
       );
@@ -96,7 +97,7 @@ function renderClickableCommaTerms(
         key={idx}
         type="button"
         onClick={() => onWordClick(lookupWord)}
-        className="inline p-0 m-0 bg-transparent border-0 text-left text-[14px] leading-snug font-normal text-[#433D36] dark:text-[#D6CDC0] hover:text-[#783B25] dark:hover:text-[#E3A48A] active:text-[#5B2A1A] dark:active:text-[#F1EAE0] cursor-pointer transition-colors focus-visible:outline-none focus-visible:underline"
+        className="inline p-0 m-0 bg-transparent border-0 text-left text-[14px] leading-snug font-normal text-[#26231F] dark:text-[#F1EAE0] hover:text-[#783B25] dark:hover:text-[#E3A48A] active:text-[#5B2A1A] dark:active:text-[#F1EAE0] cursor-pointer transition-colors focus-visible:outline-none focus-visible:underline"
       >
         {part}
       </button>
@@ -119,17 +120,17 @@ function renderSenseMeaning(
       const [, prefix, termsPart, rest] = asInMatch;
       return (
         <>
-          <span className="text-[14px] leading-snug text-[#433D36] dark:text-[#D6CDC0]">{prefix}</span>
+          <span className="text-[14px] leading-snug text-[#26231F] dark:text-[#F1EAE0]">{prefix}</span>
           {renderClickableCommaTerms(termsPart, true, onWordClick)}
           {rest && (
-            <span className="text-[14px] leading-snug text-[#433D36] dark:text-[#D6CDC0]">{rest}</span>
+            <span className="text-[14px] leading-snug text-[#26231F] dark:text-[#F1EAE0]">{rest}</span>
           )}
         </>
       );
     }
   }
 
-  return <span className="text-[14px] leading-snug text-[#433D36] dark:text-[#D6CDC0]">{meaning}</span>;
+  return <span className="text-[14px] leading-snug text-[#26231F] dark:text-[#F1EAE0]">{meaning}</span>;
 }
 
 export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
@@ -146,6 +147,7 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
   onWordClick,
   onReturnToEntered,
   onSelectSuggestion,
+  onLoadMoreSources,
   onLoadAiResults,
 }) => {
   const [copiedWord, setCopiedWord] = useState<string | null>(null);
@@ -195,10 +197,27 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
   );
 
   const sortedSources = [...data.sources].sort((a, b) => {
-    const aOrder = a.keepLast ? 2 : !a.isLoading && countSourceWords(a, mode) === 0 ? 1 : 0;
-    const bOrder = b.keepLast ? 2 : !b.isLoading && countSourceWords(b, mode) === 0 ? 1 : 0;
+    const aOrder =
+      a.keepLast || a.explicitlyLoaded
+        ? 2
+        : !a.isLoading && countSourceWords(a, mode) === 0
+          ? 1
+          : 0;
+    const bOrder =
+      b.keepLast || b.explicitlyLoaded
+        ? 2
+        : !b.isLoading && countSourceWords(b, mode) === 0
+          ? 1
+          : 0;
     return aOrder - bOrder;
   });
+
+  const hasDatamuseSource = data.sources.some((s) => s.id === 'datamuse');
+  const showMoreButton =
+    !hasPendingSources &&
+    totalMatchesAcrossAll > 0 &&
+    !hasDatamuseSource &&
+    Boolean(onLoadMoreSources);
 
   const hasGeminiSource = data.sources.some((s) => s.id === 'gemini');
   const showAiResultsButton =
@@ -252,7 +271,7 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
               title={`Return to "${enteredWord}"`}
             >
               <RotateCcw className="w-3 h-3" />
-              <span>Return to {enteredWord}</span>
+              <span>{enteredWord}</span>
             </button>
           )}
         </div>
@@ -352,8 +371,15 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
         );
         const uniqueCount = countSourceWords(source, mode);
 
-        // Skip Datamuse fallback if it has 0 matches
-        if (source.id === 'datamuse' && uniqueCount === 0) return null;
+        // Skip Datamuse fallback only if auto-queried and it returned 0 matches
+        if (
+          source.id === 'datamuse' &&
+          !source.isLoading &&
+          !source.explicitlyLoaded &&
+          uniqueCount === 0
+        ) {
+          return null;
+        }
 
         return (
           <section
@@ -419,8 +445,24 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
               </div>
             ) : sensesWithTokens.length === 0 ? (
               source.error ? (
+                <div className="flex flex-wrap items-center gap-2.5 py-1">
+                  <p className="text-xs text-[#B43C2E] dark:text-[#E57B6E]">
+                    {source.error}
+                  </p>
+                  {source.id === 'gemini' && onLoadAiResults && (
+                    <button
+                      type="button"
+                      onClick={onLoadAiResults}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-[#221D18] border border-[#DDD6CA] dark:border-[#3D352B] text-[#26231F] dark:text-[#F1EAE0] hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Retry</span>
+                    </button>
+                  )}
+                </div>
+              ) : source.explicitlyLoaded ? (
                 <p className="text-xs text-[#6E655B] dark:text-[#9E9487] py-1">
-                  {source.error}
+                  No additional {mode} found from this source.
                 </p>
               ) : null
             ) : (
@@ -517,16 +559,27 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
         );
       })}
 
-      {showAiResultsButton && (
-        <div className="pt-4 border-t border-[#EAE5DC] dark:border-[#2E2822]">
-          <button
-            type="button"
-            onClick={onLoadAiResults}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-[#221D18] border border-[#DDD6CA] dark:border-[#3D352B] text-[#5C5349] dark:text-[#D6CDC0] hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>AI results</span>
-          </button>
+      {(showMoreButton || showAiResultsButton) && (
+        <div className="pt-4 border-t border-[#EAE5DC] dark:border-[#2E2822] flex flex-wrap items-center gap-2">
+          {showMoreButton && (
+            <button
+              type="button"
+              onClick={onLoadMoreSources}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-[#221D18] border border-[#DDD6CA] dark:border-[#3D352B] text-[#5C5349] dark:text-[#D6CDC0] hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+            >
+              <span>More</span>
+            </button>
+          )}
+          {showAiResultsButton && (
+            <button
+              type="button"
+              onClick={onLoadAiResults}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-[#221D18] border border-[#DDD6CA] dark:border-[#3D352B] text-[#5C5349] dark:text-[#D6CDC0] hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>AI results</span>
+            </button>
+          )}
         </div>
       )}
     </div>

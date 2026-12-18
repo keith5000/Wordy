@@ -12,22 +12,30 @@ Wordy is a desktop writing companion for fast lookups of **synonyms**, **antonym
 - **Dictionary Autocomplete & Recent History:** Live word suggestions as you type and a **Recent** dropdown of previously entered terms stored locally in your browser.
 - **Light & Dark Themes:** Unobtrusive icon toggle in the footer below results (`localStorage`-persisted).
 
+## How to Install
+
+1. In **Google Chrome** or **Microsoft Edge**, go to [wordy-app.ai.studio](https://wordy-app.ai.studio)
+2. Click the **Install** icon on the right side of the address bar (or open the browser menu and select **Cast, save, and share → Install page as app**).
+3. Once installed, you can pin Wordy to your taskbar and snap it beside your writing app.
+
 ## Keyboard & Mouse Shortcuts
 
 | Input | Action |
 | --- | --- |
-| Type any letter/character anywhere | Focuses the search box at the end of the text and appends the key |
+| Type any letter/character anywhere | Automatically types into the search box |
 | `Enter` | Submits the search box regardless of current focus |
-| `Esc` | Focuses the search box and clears its value |
-| `ArrowUp` / `ArrowDown` / `Tab` | Navigate and accept autocomplete suggestions |
+| `Esc` | Focuses the search box and clears it |
+| `Esc` twice | Clear the screen |
+| Paste / `Ctrl-V` / `Cmd-V` | Automatically pastes into the search box regardless of current focus |
 | `Alt + ←` / `Alt + →` | Navigate Back / Forward across word & mode history |
-| Mouse Back / Forward buttons | Navigate Back / Forward across history |
+| `ArrowUp` / `ArrowDown` / `Tab` | Navigate and accept autocomplete suggestions |
 
 ## Tech Stack
 
 - **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, Lucide icons
 - **Backend:** Node.js, Express, `tsx`, Cheerio (HTML parsing), `@google/genai` (Gemini Interactions API)
 - **Desktop Packaging:** Web App Manifest + PNG/ICO icon assets for Chrome/Edge PWA installation
+- Built in Google AI Studio
 
 ## Local Setup
 
@@ -70,12 +78,6 @@ npm run lint
 npm run build
 NODE_ENV=production npm start
 ```
-
-## How to Install
-
-1. In **Google Chrome** or **Microsoft Edge**, go to [wordy-app.ai.studio](https://wordy-app.ai.studio)
-2. Click the **Install** icon on the right side of the address bar (or open the browser menu and select **Cast, save, and share → Install page as app**).
-3. Once installed, you can pin Wordy to your taskbar and snap it beside your writing app.
 
 
 

@@ -15,6 +15,7 @@ interface DefinitionsViewProps {
   onWordClick: (word: string) => void;
   onReturnToEntered: () => void;
   onSelectSuggestion: (word: string) => void;
+  onLoadMoreSources?: () => void;
   onLoadAiResults?: () => void;
 }
 
@@ -95,6 +96,7 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
   onWordClick,
   onReturnToEntered,
   onSelectSuggestion,
+  onLoadMoreSources,
   onLoadAiResults,
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -147,10 +149,27 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
   const hasAnyEntries = data.sources.some((s) => s.entries.length > 0);
 
   const sortedSources = [...data.sources].sort((a, b) => {
-    const aOrder = a.keepLast ? 2 : !a.isLoading && a.entries.length === 0 ? 1 : 0;
-    const bOrder = b.keepLast ? 2 : !b.isLoading && b.entries.length === 0 ? 1 : 0;
+    const aOrder =
+      a.keepLast || a.explicitlyLoaded
+        ? 2
+        : !a.isLoading && a.entries.length === 0
+          ? 1
+          : 0;
+    const bOrder =
+      b.keepLast || b.explicitlyLoaded
+        ? 2
+        : !b.isLoading && b.entries.length === 0
+          ? 1
+          : 0;
     return aOrder - bOrder;
   });
+
+  const hasFreeDictSource = data.sources.some((s) => s.id === 'free_dictionary');
+  const showMoreButton =
+    !hasPendingSources &&
+    hasAnyEntries &&
+    !hasFreeDictSource &&
+    Boolean(onLoadMoreSources);
 
   const hasGeminiSource = data.sources.some((s) => s.id === 'gemini');
   const showAiResultsButton =
@@ -208,7 +227,7 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
               title={`Return to "${enteredWord}"`}
             >
               <RotateCcw className="w-3 h-3" />
-              <span>Return to {enteredWord}</span>
+              <span>{enteredWord}</span>
             </button>
           )}
         </div>
@@ -312,7 +331,14 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
       )}
 
       {sortedSources.map((source) => {
-        if (source.id === 'free_dictionary' && source.entries.length === 0) return null;
+        if (
+          source.id === 'free_dictionary' &&
+          !source.isLoading &&
+          !source.explicitlyLoaded &&
+          source.entries.length === 0
+        ) {
+          return null;
+        }
 
         return (
           <section
@@ -365,8 +391,24 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
               </div>
             ) : source.entries.length === 0 ? (
               source.error ? (
-                <p className="text-xs text-[#6E655B] dark:text-[#9E9487]">
-                  {source.error}
+                <div className="flex flex-wrap items-center gap-2.5 py-0.5">
+                  <p className="text-xs text-[#B43C2E] dark:text-[#E57B6E]">
+                    {source.error}
+                  </p>
+                  {source.id === 'gemini' && onLoadAiResults && (
+                    <button
+                      type="button"
+                      onClick={onLoadAiResults}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-[#221D18] border border-[#DDD6CA] dark:border-[#3D352B] text-[#26231F] dark:text-[#F1EAE0] hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Retry</span>
+                    </button>
+                  )}
+                </div>
+              ) : source.explicitlyLoaded ? (
+                <p className="text-xs text-[#6E655B] dark:text-[#9E9487] py-0.5">
+                  No additional definitions found from this source.
                 </p>
               ) : null
             ) : (
@@ -524,16 +566,27 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
         </section>
       )}
 
-      {showAiResultsButton && (
-        <div className="pt-4 border-t border-[#EAE5DC] dark:border-[#2E2822]">
-          <button
-            type="button"
-            onClick={onLoadAiResults}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-[#221D18] border border-[#DDD6CA] dark:border-[#3D352B] text-[#5C5349] dark:text-[#D6CDC0] hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>AI results</span>
-          </button>
+      {(showMoreButton || showAiResultsButton) && (
+        <div className="pt-4 border-t border-[#EAE5DC] dark:border-[#2E2822] flex flex-wrap items-center gap-2">
+          {showMoreButton && (
+            <button
+              type="button"
+              onClick={onLoadMoreSources}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-[#221D18] border border-[#DDD6CA] dark:border-[#3D352B] text-[#5C5349] dark:text-[#D6CDC0] hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+            >
+              <span>More</span>
+            </button>
+          )}
+          {showAiResultsButton && (
+            <button
+              type="button"
+              onClick={onLoadAiResults}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-[#221D18] border border-[#DDD6CA] dark:border-[#3D352B] text-[#5C5349] dark:text-[#D6CDC0] hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>AI results</span>
+            </button>
+          )}
         </div>
       )}
     </div>

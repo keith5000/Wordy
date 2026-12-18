@@ -24,6 +24,7 @@ export interface ThesaurusSourceResult {
   error?: string;
   isLoading?: boolean;
   keepLast?: boolean;
+  explicitlyLoaded?: boolean;
   prompt?: string;
 }
 
@@ -58,6 +59,7 @@ export interface DefinitionSourceResult {
   error?: string;
   isLoading?: boolean;
   keepLast?: boolean;
+  explicitlyLoaded?: boolean;
   prompt?: string;
 }
 

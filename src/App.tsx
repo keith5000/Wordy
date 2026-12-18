@@ -79,6 +79,7 @@ export default function App() {
   const definitionsCacheRef = useRef<Map<string, DefinitionsResponse>>(new Map());
   const activeFetchAbortRef = useRef<AbortController | null>(null);
   const activeAiAbortRef = useRef<AbortController | null>(null);
+  const activeMoreAbortRef = useRef<AbortController | null>(null);
   const suppressSuggestFetchRef = useRef(false);
   const lastBlurAtRef = useRef<number | null>(null);
 
@@ -220,6 +221,7 @@ export default function App() {
 
     activeFetchAbortRef.current?.abort();
     activeAiAbortRef.current?.abort();
+    activeMoreAbortRef.current?.abort();
     const controller = new AbortController();
     activeFetchAbortRef.current = controller;
 
@@ -502,22 +504,28 @@ export default function App() {
     const cacheKey = clean.toLowerCase();
 
     if (targetMode === 'definitions') {
+      let existingKeepLast = true;
+      let existingExplicit = true;
       setDefinitionsData((prev) => {
         if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
-        const withoutGemini = prev.sources.filter((s) => s.id !== 'gemini');
+        const existingGemini = prev.sources.find((s) => s.id === 'gemini');
+        existingKeepLast = existingGemini ? Boolean(existingGemini.keepLast) : true;
+        existingExplicit = existingGemini ? Boolean(existingGemini.explicitlyLoaded) : true;
+        const loadingSource: DefinitionsResponse['sources'][number] = {
+          id: 'gemini',
+          name: 'Google Gemini',
+          url: 'https://gemini.google.com/',
+          entries: [],
+          isLoading: true,
+          keepLast: existingKeepLast,
+          explicitlyLoaded: existingExplicit,
+        };
+        const nextSources = existingGemini
+          ? prev.sources.map((s) => (s.id === 'gemini' ? loadingSource : s))
+          : [...prev.sources, loadingSource];
         return {
           ...prev,
-          sources: [
-            ...withoutGemini,
-            {
-              id: 'gemini',
-              name: 'Google Gemini',
-              url: 'https://gemini.google.com/',
-              entries: [],
-              isLoading: true,
-              keepLast: true,
-            },
-          ],
+          sources: nextSources,
         };
       });
 
@@ -526,74 +534,99 @@ export default function App() {
           `/api/definitions/gemini?q=${encodeURIComponent(clean)}`,
           { signal: controller.signal }
         );
-        if (!res.ok) throw new Error('Failed to load AI results');
-        const json = (await res.json()) as {
-          source: DefinitionsResponse['sources'][number] | null;
-        };
+        const json = (await res.json().catch(() => null)) as {
+          source?: DefinitionsResponse['sources'][number] | null;
+          error?: string;
+        } | null;
+        if (!res.ok) {
+          throw new Error(json?.error || `Gemini request failed (HTTP ${res.status}).`);
+        }
         if (activeAiAbortRef.current !== controller) return;
 
-        const finalSource: DefinitionsResponse['sources'][number] = json.source
-          ? { ...json.source, isLoading: false, keepLast: true }
+        const errorReason = json?.error || json?.source?.error;
+        const finalSource: DefinitionsResponse['sources'][number] = json?.source
+          ? {
+              ...json.source,
+              isLoading: false,
+              keepLast: existingKeepLast,
+              explicitlyLoaded: existingExplicit,
+            }
           : {
               id: 'gemini',
               name: 'Google Gemini',
               url: 'https://gemini.google.com/',
               entries: [],
-              error: 'AI results are currently unavailable.',
+              error: errorReason || 'Google Gemini returned no definitions.',
               isLoading: false,
-              keepLast: true,
+              keepLast: existingKeepLast,
+              explicitlyLoaded: existingExplicit,
             };
 
         setDefinitionsData((prev) => {
           if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
-          const withoutGemini = prev.sources.filter((s) => s.id !== 'gemini');
+          const exists = prev.sources.some((s) => s.id === 'gemini');
           const next: DefinitionsResponse = {
             ...prev,
-            sources: [...withoutGemini, finalSource],
+            sources: exists
+              ? prev.sources.map((s) => (s.id === 'gemini' ? finalSource : s))
+              : [...prev.sources, finalSource],
           };
-          definitionsCacheRef.current.set(cacheKey, next);
+          if (!finalSource.error) {
+            definitionsCacheRef.current.set(cacheKey, next);
+          }
           return next;
         });
       } catch (err) {
         if ((err as Error).name === 'AbortError') return;
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Could not reach Google Gemini. Please try again.';
         setDefinitionsData((prev) => {
           if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
-          const withoutGemini = prev.sources.filter((s) => s.id !== 'gemini');
+          const errorSource: DefinitionsResponse['sources'][number] = {
+            id: 'gemini',
+            name: 'Google Gemini',
+            url: 'https://gemini.google.com/',
+            entries: [],
+            error: message,
+            isLoading: false,
+            keepLast: existingKeepLast,
+            explicitlyLoaded: existingExplicit,
+          };
+          const exists = prev.sources.some((s) => s.id === 'gemini');
           return {
             ...prev,
-            sources: [
-              ...withoutGemini,
-              {
-                id: 'gemini',
-                name: 'Google Gemini',
-                url: 'https://gemini.google.com/',
-                entries: [],
-                error: 'Could not load AI results. Please try again.',
-                isLoading: false,
-                keepLast: true,
-              },
-            ],
+            sources: exists
+              ? prev.sources.map((s) => (s.id === 'gemini' ? errorSource : s))
+              : [...prev.sources, errorSource],
           };
         });
       }
     } else {
       const thesCacheKey = `${targetMode}:${cacheKey}`;
+      let existingKeepLast = true;
+      let existingExplicit = true;
       setThesaurusData((prev) => {
         if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
-        const withoutGemini = prev.sources.filter((s) => s.id !== 'gemini');
+        const existingGemini = prev.sources.find((s) => s.id === 'gemini');
+        existingKeepLast = existingGemini ? Boolean(existingGemini.keepLast) : true;
+        existingExplicit = existingGemini ? Boolean(existingGemini.explicitlyLoaded) : true;
+        const loadingSource: ThesaurusResponse['sources'][number] = {
+          id: 'gemini',
+          name: 'Google Gemini',
+          url: 'https://gemini.google.com/',
+          senses: [],
+          isLoading: true,
+          keepLast: existingKeepLast,
+          explicitlyLoaded: existingExplicit,
+        };
+        const nextSources = existingGemini
+          ? prev.sources.map((s) => (s.id === 'gemini' ? loadingSource : s))
+          : [...prev.sources, loadingSource];
         return {
           ...prev,
-          sources: [
-            ...withoutGemini,
-            {
-              id: 'gemini',
-              name: 'Google Gemini',
-              url: 'https://gemini.google.com/',
-              senses: [],
-              isLoading: true,
-              keepLast: true,
-            },
-          ],
+          sources: nextSources,
         };
       });
 
@@ -602,53 +635,231 @@ export default function App() {
           `/api/thesaurus/gemini?q=${encodeURIComponent(clean)}&mode=${targetMode}`,
           { signal: controller.signal }
         );
-        if (!res.ok) throw new Error('Failed to load AI results');
-        const json = (await res.json()) as {
-          source: ThesaurusResponse['sources'][number] | null;
-        };
+        const json = (await res.json().catch(() => null)) as {
+          source?: ThesaurusResponse['sources'][number] | null;
+          error?: string;
+        } | null;
+        if (!res.ok) {
+          throw new Error(json?.error || `Gemini request failed (HTTP ${res.status}).`);
+        }
         if (activeAiAbortRef.current !== controller) return;
 
-        const finalSource: ThesaurusResponse['sources'][number] = json.source
-          ? { ...json.source, isLoading: false, keepLast: true }
+        const errorReason = json?.error || json?.source?.error;
+        const finalSource: ThesaurusResponse['sources'][number] = json?.source
+          ? {
+              ...json.source,
+              isLoading: false,
+              keepLast: existingKeepLast,
+              explicitlyLoaded: existingExplicit,
+            }
           : {
               id: 'gemini',
               name: 'Google Gemini',
               url: 'https://gemini.google.com/',
               senses: [],
-              error: 'AI results are currently unavailable.',
+              error: errorReason || `Google Gemini returned no ${targetMode}.`,
               isLoading: false,
-              keepLast: true,
+              keepLast: existingKeepLast,
+              explicitlyLoaded: existingExplicit,
             };
 
         setThesaurusData((prev) => {
           if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
-          const withoutGemini = prev.sources.filter((s) => s.id !== 'gemini');
+          const exists = prev.sources.some((s) => s.id === 'gemini');
           const next: ThesaurusResponse = {
             ...prev,
-            sources: [...withoutGemini, finalSource],
+            sources: exists
+              ? prev.sources.map((s) => (s.id === 'gemini' ? finalSource : s))
+              : [...prev.sources, finalSource],
+          };
+          if (!finalSource.error) {
+            thesaurusCacheRef.current.set(thesCacheKey, next);
+          }
+          return next;
+        });
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') return;
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Could not reach Google Gemini. Please try again.';
+        setThesaurusData((prev) => {
+          if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+          const errorSource: ThesaurusResponse['sources'][number] = {
+            id: 'gemini',
+            name: 'Google Gemini',
+            url: 'https://gemini.google.com/',
+            senses: [],
+            error: message,
+            isLoading: false,
+            keepLast: existingKeepLast,
+            explicitlyLoaded: existingExplicit,
+          };
+          const exists = prev.sources.some((s) => s.id === 'gemini');
+          return {
+            ...prev,
+            sources: exists
+              ? prev.sources.map((s) => (s.id === 'gemini' ? errorSource : s))
+              : [...prev.sources, errorSource],
+          };
+        });
+      }
+    }
+  }, []);
+
+  const handleLoadMoreSources = useCallback(async () => {
+    const clean = stateRef.current.displayWord.trim();
+    const targetMode = stateRef.current.mode;
+    if (!clean) return;
+
+    activeMoreAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeMoreAbortRef.current = controller;
+    const cacheKey = clean.toLowerCase();
+    const encoded = encodeURIComponent(cacheKey);
+
+    if (targetMode === 'definitions') {
+      setDefinitionsData((prev) => {
+        if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+        if (prev.sources.some((s) => s.id === 'free_dictionary')) return prev;
+        const pendingSource: DefinitionsResponse['sources'][number] = {
+          id: 'free_dictionary',
+          name: 'Wiktionary (Free Dictionary)',
+          url: `https://en.wiktionary.org/wiki/${encoded}`,
+          entries: [],
+          isLoading: true,
+          keepLast: true,
+          explicitlyLoaded: true,
+        };
+        return {
+          ...prev,
+          sources: [...prev.sources, pendingSource],
+        };
+      });
+
+      try {
+        const res = await fetch(
+          `/api/definitions/more?q=${encodeURIComponent(clean)}`,
+          { signal: controller.signal }
+        );
+        const json = (await res.json().catch(() => null)) as {
+          sources?: DefinitionsResponse['sources'];
+          phonetic?: string;
+          audioUrl?: string;
+          error?: string;
+        } | null;
+        if (!res.ok) {
+          throw new Error(json?.error || `Request failed (HTTP ${res.status}).`);
+        }
+        if (activeMoreAbortRef.current !== controller) return;
+
+        const incoming = (json?.sources || []).map((src) => ({
+          ...src,
+          isLoading: false,
+          keepLast: true,
+          explicitlyLoaded: true,
+        }));
+
+        setDefinitionsData((prev) => {
+          if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+          const incomingById = new Map(incoming.map((inc) => [inc.id, inc]));
+          const replaced = prev.sources.map((s) => incomingById.get(s.id) || s);
+          const appended = incoming.filter((inc) => !prev.sources.some((s) => s.id === inc.id));
+          const next: DefinitionsResponse = {
+            ...prev,
+            phonetic: prev.phonetic || json?.phonetic,
+            audioUrl: prev.audioUrl || json?.audioUrl,
+            sources: [...replaced, ...appended],
+          };
+          definitionsCacheRef.current.set(cacheKey, next);
+          return next;
+        });
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') return;
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Could not load additional sources.';
+        setDefinitionsData((prev) => {
+          if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+          return {
+            ...prev,
+            sources: prev.sources.map((s) =>
+              s.id === 'free_dictionary'
+                ? { ...s, isLoading: false, explicitlyLoaded: true, error: message }
+                : s
+            ),
+          };
+        });
+      }
+    } else {
+      const thesCacheKey = `${targetMode}:${cacheKey}`;
+      setThesaurusData((prev) => {
+        if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+        if (prev.sources.some((s) => s.id === 'datamuse')) return prev;
+        const pendingSource: ThesaurusResponse['sources'][number] = {
+          id: 'datamuse',
+          name: 'Datamuse (WordNet)',
+          url: 'https://www.datamuse.com/',
+          senses: [],
+          isLoading: true,
+          keepLast: true,
+          explicitlyLoaded: true,
+        };
+        return {
+          ...prev,
+          sources: [...prev.sources, pendingSource],
+        };
+      });
+
+      try {
+        const res = await fetch(
+          `/api/thesaurus/more?q=${encodeURIComponent(clean)}`,
+          { signal: controller.signal }
+        );
+        const json = (await res.json().catch(() => null)) as {
+          sources?: ThesaurusResponse['sources'];
+          error?: string;
+        } | null;
+        if (!res.ok) {
+          throw new Error(json?.error || `Request failed (HTTP ${res.status}).`);
+        }
+        if (activeMoreAbortRef.current !== controller) return;
+
+        const incoming = (json?.sources || []).map((src) => ({
+          ...src,
+          isLoading: false,
+          keepLast: true,
+          explicitlyLoaded: true,
+        }));
+
+        setThesaurusData((prev) => {
+          if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+          const incomingById = new Map(incoming.map((inc) => [inc.id, inc]));
+          const replaced = prev.sources.map((s) => incomingById.get(s.id) || s);
+          const appended = incoming.filter((inc) => !prev.sources.some((s) => s.id === inc.id));
+          const next: ThesaurusResponse = {
+            ...prev,
+            sources: [...replaced, ...appended],
           };
           thesaurusCacheRef.current.set(thesCacheKey, next);
           return next;
         });
       } catch (err) {
         if ((err as Error).name === 'AbortError') return;
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Could not load additional sources.';
         setThesaurusData((prev) => {
           if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
-          const withoutGemini = prev.sources.filter((s) => s.id !== 'gemini');
           return {
             ...prev,
-            sources: [
-              ...withoutGemini,
-              {
-                id: 'gemini',
-                name: 'Google Gemini',
-                url: 'https://gemini.google.com/',
-                senses: [],
-                error: 'Could not load AI results. Please try again.',
-                isLoading: false,
-                keepLast: true,
-              },
-            ],
+            sources: prev.sources.map((s) =>
+              s.id === 'datamuse'
+                ? { ...s, isLoading: false, explicitlyLoaded: true, error: message }
+                : s
+            ),
           };
         });
       }
@@ -859,6 +1070,7 @@ export default function App() {
         ) {
           activeFetchAbortRef.current?.abort();
           activeAiAbortRef.current?.abort();
+          activeMoreAbortRef.current?.abort();
           setIsLoading(false);
           setError(null);
           setDisplayWord('');
@@ -1123,6 +1335,7 @@ export default function App() {
               onWordClick={handleResultWordClick}
               onReturnToEntered={handleReturnToEntered}
               onSelectSuggestion={(sug) => submitWord(sug)}
+              onLoadMoreSources={handleLoadMoreSources}
               onLoadAiResults={handleLoadAiResults}
             />
           ) : (
@@ -1140,6 +1353,7 @@ export default function App() {
               onWordClick={handleResultWordClick}
               onReturnToEntered={handleReturnToEntered}
               onSelectSuggestion={(sug) => submitWord(sug)}
+              onLoadMoreSources={handleLoadMoreSources}
               onLoadAiResults={handleLoadAiResults}
             />
           )}
