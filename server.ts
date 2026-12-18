@@ -22,12 +22,50 @@ import type {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const ai = process.env.GEMINI_API_KEY
+const serverGeminiApiKey = (process.env.GEMINI_API_KEY || '').trim();
+const defaultServerAi = serverGeminiApiKey
   ? new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY,
+      apiKey: serverGeminiApiKey,
       httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
     })
   : null;
+
+function resolveGenAiConfig(req: express.Request): {
+  client: GoogleGenAI | null;
+  hasKey: boolean;
+  usingUserKey: boolean;
+} {
+  const headerKey = (req.header('x-gemini-api-key') || '')
+    .trim()
+    .replace(/^["']+|["']+$/g, '')
+    .trim();
+  const ignoreServerKey = req.header('x-ignore-server-key') === 'true';
+
+  if (headerKey) {
+    return {
+      client: new GoogleGenAI({
+        apiKey: headerKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      }),
+      hasKey: true,
+      usingUserKey: true,
+    };
+  }
+
+  if (!ignoreServerKey && defaultServerAi) {
+    return {
+      client: defaultServerAi,
+      hasKey: true,
+      usingUserKey: false,
+    };
+  }
+
+  return {
+    client: null,
+    hasKey: false,
+    usingUserKey: false,
+  };
+}
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -793,31 +831,154 @@ async function startServer() {
 
 const GEMINI_TIMEOUT_MS = 30000;
 
-function formatGeminiError(err: unknown): string {
-  if (!err) return 'Unknown Google Gemini error.';
-  if (err instanceof Error && err.name === 'GeminiTimeoutError') {
-    return err.message;
-  }
-  const anyErr = err as { status?: number; message?: string };
-  const status = anyErr.status;
-  const msg = anyErr.message || String(err);
+interface ParsedGeminiError {
+  message: string;
+  isApiKeyError: boolean;
+}
 
-  if (status === 429 || /429|quota|rate limit|resource_exhausted/i.test(msg)) {
-    return 'Google Gemini rate limit or quota exceeded (429).';
+function extractGeminiBodyPayload(err: unknown): {
+  status?: number;
+  reason?: string;
+  apiStatus?: string;
+  apiMessage?: string;
+  rawText: string;
+} {
+  const anyErr = err as {
+    status?: number;
+    statusCode?: number;
+    message?: string;
+    body?: unknown;
+    error?: unknown;
+    cause?: {
+      status?: number;
+      statusCode?: number;
+      message?: string;
+      body?: unknown;
+      error?: unknown;
+    };
+  };
+
+  const status =
+    anyErr?.status ??
+    anyErr?.statusCode ??
+    anyErr?.cause?.status ??
+    anyErr?.cause?.statusCode;
+
+  const rawBody =
+    anyErr?.body ??
+    anyErr?.cause?.body ??
+    anyErr?.error ??
+    anyErr?.cause?.error;
+
+  let parsedBody: Record<string, unknown> | null = null;
+  let bodyStr = '';
+
+  if (typeof rawBody === 'string') {
+    bodyStr = rawBody;
+    try {
+      parsedBody = JSON.parse(rawBody) as Record<string, unknown>;
+    } catch {
+      // Ignore non-JSON body
+    }
+  } else if (rawBody && typeof rawBody === 'object') {
+    parsedBody = rawBody as Record<string, unknown>;
+    try {
+      bodyStr = JSON.stringify(rawBody);
+    } catch {
+      bodyStr = '';
+    }
   }
-  if (status === 401 || status === 403 || /api key|permission|unauthorized|forbidden/i.test(msg)) {
-    return 'Google Gemini API key is invalid or lacks permission.';
+
+  const errorObj = (parsedBody?.error as Record<string, unknown> | undefined) || parsedBody;
+  const apiMessage =
+    typeof errorObj?.message === 'string' ? errorObj.message : undefined;
+  const apiStatus =
+    typeof errorObj?.status === 'string' ? errorObj.status : undefined;
+
+  let reason: string | undefined;
+  const details = errorObj?.details;
+  if (Array.isArray(details)) {
+    for (const detail of details) {
+      if (
+        detail &&
+        typeof detail === 'object' &&
+        typeof (detail as { reason?: unknown }).reason === 'string'
+      ) {
+        reason = (detail as { reason: string }).reason;
+        break;
+      }
+    }
   }
+
+  const msg = anyErr?.message || anyErr?.cause?.message || String(err);
+  const rawText = [msg, bodyStr, apiMessage, apiStatus, reason].filter(Boolean).join(' ');
+
+  return { status, reason, apiStatus, apiMessage, rawText };
+}
+
+function formatGeminiError(err: unknown): ParsedGeminiError {
+  if (!err) {
+    return { message: 'Unknown Google Gemini error.', isApiKeyError: false };
+  }
+  if (err instanceof Error && err.name === 'GeminiTimeoutError') {
+    return { message: err.message, isApiKeyError: false };
+  }
+
+  const { status, reason, apiStatus, apiMessage, rawText } = extractGeminiBodyPayload(err);
+
+  if (
+    reason === 'API_KEY_INVALID' ||
+    /API_KEY_INVALID|API key not valid/i.test(rawText)
+  ) {
+    return {
+      message: 'Google Gemini API key is invalid. Click "API Key" to enter a valid key.',
+      isApiKeyError: true,
+    };
+  }
+
+  if (
+    status === 429 ||
+    apiStatus === 'RESOURCE_EXHAUSTED' ||
+    /429|quota|rate limit|resource_exhausted/i.test(rawText)
+  ) {
+    return {
+      message: 'Google Gemini rate limit or quota exceeded (429).',
+      isApiKeyError: false,
+    };
+  }
+
+  if (
+    status === 401 ||
+    status === 403 ||
+    reason === 'API_KEY_SERVICE_BLOCKED' ||
+    reason === 'API_KEY_HTTP_REFERRER_BLOCKED' ||
+    /api key|permission|unauthorized|forbidden|service_disabled|access_not_configured/i.test(rawText)
+  ) {
+    return {
+      message: 'Google Gemini API key is invalid or lacks permission.',
+      isApiKeyError: true,
+    };
+  }
+
   if (
     status === 503 ||
     status === 500 ||
     status === 502 ||
     status === 504 ||
-    /overloaded|unavailable/i.test(msg)
+    /overloaded|unavailable/i.test(rawText)
   ) {
-    return `Google Gemini service is temporarily unavailable${status ? ` (${status})` : ''}.`;
+    return {
+      message: `Google Gemini service is temporarily unavailable${status ? ` (${status})` : ''}.`,
+      isApiKeyError: false,
+    };
   }
-  return msg.length > 160 ? `${msg.slice(0, 157)}...` : msg;
+
+  const fallback = apiMessage || (err instanceof Error ? err.message : String(err));
+  const cleaned = fallback.replace(/\s*\{"httpMeta":.*$/, '').trim() || fallback;
+  return {
+    message: cleaned.length > 160 ? `${cleaned.slice(0, 157)}...` : cleaned,
+    isApiKeyError: false,
+  };
 }
 
 async function runWithTimeout<T>(
@@ -849,16 +1010,17 @@ function buildGeminiDefinitionPrompt(query: string): string {
 }
 
 async function fetchGeminiThesaurus(
+  aiClient: GoogleGenAI | null,
   query: string,
   mode: 'synonyms' | 'antonyms'
 ): Promise<{ source: ThesaurusSourceResult | null; error?: string; prompt: string }> {
   const prompt = buildGeminiThesaurusPrompt(query, mode);
-  if (!ai) {
-    return { source: null, error: 'GEMINI_API_KEY is not configured on the server.', prompt };
+  if (!aiClient) {
+    return { source: null, error: 'A Google Gemini API key is required.', prompt };
   }
   try {
     const interaction = await runWithTimeout(
-      ai.interactions.create({
+      aiClient.interactions.create({
         model: 'gemini-3.5-flash-lite',
         input: prompt,
         system_instruction:
@@ -939,21 +1101,25 @@ async function fetchGeminiThesaurus(
       prompt,
     };
   } catch (err) {
-    console.error('Gemini thesaurus fallback failed:', err);
-    return { source: null, error: formatGeminiError(err), prompt };
+    const formatted = formatGeminiError(err);
+    if (!formatted.isApiKeyError) {
+      console.warn(`Gemini thesaurus fallback failed: ${formatted.message}`);
+    }
+    return { source: null, error: formatted.message, prompt };
   }
 }
 
 async function fetchGeminiDefinition(
+  aiClient: GoogleGenAI | null,
   query: string
 ): Promise<{ source: DefinitionSourceResult | null; error?: string; prompt: string }> {
   const prompt = buildGeminiDefinitionPrompt(query);
-  if (!ai) {
-    return { source: null, error: 'GEMINI_API_KEY is not configured on the server.', prompt };
+  if (!aiClient) {
+    return { source: null, error: 'A Google Gemini API key is required.', prompt };
   }
   try {
     const interaction = await runWithTimeout(
-      ai.interactions.create({
+      aiClient.interactions.create({
         model: 'gemini-3.5-flash-lite',
         input: prompt,
         system_instruction:
@@ -1039,39 +1205,47 @@ async function fetchGeminiDefinition(
       prompt,
     };
   } catch (err) {
-    console.error('Gemini definition fallback failed:', err);
-    return { source: null, error: formatGeminiError(err), prompt };
+    const formatted = formatGeminiError(err);
+    if (!formatted.isApiKeyError) {
+      console.warn(`Gemini definition fallback failed: ${formatted.message}`);
+    }
+    return { source: null, error: formatted.message, prompt };
   }
 }
 
 async function fetchGeminiExamples(
+  aiClient: GoogleGenAI | null,
   query: string
 ): Promise<{ examples: string[]; prompt: string }> {
   const prompt = `Give at least 3 natural example sentences using "${query}".`;
-  if (!ai) return { examples: [], prompt };
+  if (!aiClient) return { examples: [], prompt };
   try {
-    const interaction = await ai.interactions.create({
-      model: 'gemini-3.5-flash-lite',
-      input: prompt,
-      system_instruction:
-        'Provide 3 to 4 concise, varied, natural English sentences demonstrating how the word or phrase is used.',
-      generation_config: { thinking_level: 'minimal' },
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            examples: {
-              type: 'array',
-              items: { type: 'string' },
+    const interaction = await runWithTimeout(
+      aiClient.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        input: prompt,
+        system_instruction:
+          'Provide 3 to 4 concise, varied, natural English sentences demonstrating how the word or phrase is used.',
+        generation_config: { thinking_level: 'minimal' },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              examples: {
+                type: 'array',
+                items: { type: 'string' },
+              },
             },
+            required: ['examples'],
           },
-          required: ['examples'],
         },
-      },
-    });
+      }),
+      GEMINI_TIMEOUT_MS,
+      'Google Gemini request timed out after 30 seconds.'
+    );
 
     const raw = interaction.output_text?.trim();
     if (!raw) return { examples: [], prompt };
@@ -1081,7 +1255,10 @@ async function fetchGeminiExamples(
       prompt,
     };
   } catch (err) {
-    console.error('Gemini examples fallback failed:', err);
+    const formatted = formatGeminiError(err);
+    if (!formatted.isApiKeyError) {
+      console.warn(`Gemini examples fallback failed: ${formatted.message}`);
+    }
     return { examples: [], prompt };
   }
 }
@@ -1119,11 +1296,14 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
       return;
     }
 
-    const cacheKey = `${mode}:${q.toLowerCase()}`;
-    const cached = thesaurusCache.get(cacheKey);
-    if (cached) {
-      res.json(cached);
-      return;
+    const { client: aiClient, hasKey: hasAiKey, usingUserKey } = resolveGenAiConfig(req);
+    const cacheKey = `${mode}:${q.toLowerCase()}:${hasAiKey ? 'cfg' : 'noai'}`;
+    if (!usingUserKey) {
+      const cached = thesaurusCache.get(cacheKey);
+      if (cached) {
+        res.json(cached);
+        return;
+      }
     }
 
     const encoded = encodeURIComponent(q.toLowerCase());
@@ -1182,7 +1362,7 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
 
     if (!hasExactPrimaryResults) {
       const [{ source: geminiResult }, datamuseResult] = await Promise.all([
-        fetchGeminiThesaurus(q, mode),
+        fetchGeminiThesaurus(aiClient, q, mode),
         fetchDatamuseFallback(q),
       ]);
       if (datamuseResult && countThesaurusModeTokens(datamuseResult, mode) > 0) {
@@ -1237,7 +1417,9 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
       suggestions: finalSuggestions,
     };
 
-    thesaurusCache.set(cacheKey, payload);
+    if (!usingUserKey) {
+      thesaurusCache.set(cacheKey, payload);
+    }
     res.json(payload);
   });
 
@@ -1248,11 +1430,14 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
       return;
     }
 
-    const cacheKey = q.toLowerCase();
-    const cached = definitionsCache.get(cacheKey);
-    if (cached) {
-      res.json(cached);
-      return;
+    const { client: aiClient, hasKey: hasAiKey, usingUserKey } = resolveGenAiConfig(req);
+    const cacheKey = `${q.toLowerCase()}:${hasAiKey ? 'cfg' : 'noai'}`;
+    if (!usingUserKey) {
+      const cached = definitionsCache.get(cacheKey);
+      if (cached) {
+        res.json(cached);
+        return;
+      }
     }
 
     const encoded = encodeURIComponent(q.toLowerCase());
@@ -1321,7 +1506,7 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
     let examplesSection: DefinitionsResponse['examplesSection'];
 
     if (!hasExactDefinition) {
-      const { source: geminiDef } = await fetchGeminiDefinition(q);
+      const { source: geminiDef } = await fetchGeminiDefinition(aiClient, q);
       if (geminiDef) {
         sources.unshift(geminiDef);
       }
@@ -1329,7 +1514,7 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
 
     // Ensure Definitions mode has examples (at least 3 if existing sources lack them)
     if (countDefinitionExamples(sources) < 3) {
-      const { examples: geminiExamples, prompt } = await fetchGeminiExamples(q);
+      const { examples: geminiExamples, prompt } = await fetchGeminiExamples(aiClient, q);
       if (geminiExamples.length > 0) {
         examplesSection = {
           sourceName: 'Google Gemini',
@@ -1348,7 +1533,7 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
         );
         if (sugRes.ok) {
           const sugData = (await sugRes.json()) as Array<{ word: string }>;
-          finalSuggestions = sugData.map((d) => d.word).filter((w) => w.toLowerCase() !== cacheKey);
+          finalSuggestions = sugData.map((d) => d.word).filter((w) => w.toLowerCase() !== q.toLowerCase());
         }
       } catch {
         // Ignore
@@ -1364,7 +1549,9 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
       suggestions: finalSuggestions,
     };
 
-    definitionsCache.set(cacheKey, payload);
+    if (!usingUserKey) {
+      definitionsCache.set(cacheKey, payload);
+    }
     res.json(payload);
   });
 
@@ -1393,13 +1580,16 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
       res.write(`${JSON.stringify(event)}\n`);
     };
 
-    const cacheKey = `${mode}:${q.toLowerCase()}`;
-    const cached = thesaurusCache.get(cacheKey);
-    if (cached) {
-      emit({ type: 'snapshot', data: cached });
-      emit({ type: 'done' });
-      res.end();
-      return;
+    const { client: aiClient, hasKey: hasAiKey, usingUserKey } = resolveGenAiConfig(req);
+    const cacheKey = `${mode}:${q.toLowerCase()}:${hasAiKey ? 'cfg' : 'noai'}`;
+    if (!usingUserKey) {
+      const cached = thesaurusCache.get(cacheKey);
+      if (cached) {
+        emit({ type: 'snapshot', data: cached });
+        emit({ type: 'done' });
+        res.end();
+        return;
+      }
     }
 
     const encoded = encodeURIComponent(q.toLowerCase());
@@ -1475,7 +1665,7 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
     );
 
     if (!hasExactPrimaryResults) {
-      if (ai) {
+      if (aiClient) {
         emit({
           type: 'pending',
           id: 'gemini',
@@ -1484,26 +1674,30 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
           placement: 'first',
           prompt: buildGeminiThesaurusPrompt(q, mode),
         });
+      } else {
+        emit({ type: 'needs_ai_key', scope: 'results' });
       }
 
-      const geminiPromise = fetchGeminiThesaurus(q, mode).then(({ source: geminiResult, error: geminiError, prompt }) => {
-        if (geminiResult) {
-          sources.unshift(geminiResult);
-          emit({ type: 'source', source: geminiResult, placement: 'first' });
-        } else if (ai) {
-          const errSource: ThesaurusSourceResult = {
-            id: 'gemini',
-            name: 'Google Gemini',
-            url: 'https://gemini.google.com/',
-            senses: [],
-            error: geminiError || 'Could not load Google Gemini results.',
-            prompt,
-          };
-          sources.unshift(errSource);
-          emit({ type: 'source', source: errSource, placement: 'first' });
-        }
-        return geminiResult;
-      });
+      const geminiPromise = aiClient
+        ? fetchGeminiThesaurus(aiClient, q, mode).then(({ source: geminiResult, error: geminiError, prompt }) => {
+            if (geminiResult) {
+              sources.unshift(geminiResult);
+              emit({ type: 'source', source: geminiResult, placement: 'first' });
+            } else {
+              const errSource: ThesaurusSourceResult = {
+                id: 'gemini',
+                name: 'Google Gemini',
+                url: 'https://gemini.google.com/',
+                senses: [],
+                error: geminiError || 'Could not load Google Gemini results.',
+                prompt,
+              };
+              sources.unshift(errSource);
+              emit({ type: 'source', source: errSource, placement: 'first' });
+            }
+            return geminiResult;
+          })
+        : Promise.resolve(null);
 
       const datamusePromise = fetchDatamuseFallback(q).then((datamuseResult) => {
         if (datamuseResult && countThesaurusModeTokens(datamuseResult, mode) > 0) {
@@ -1574,7 +1768,7 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
     };
 
     const hasGeminiError = sources.some((s) => s.id === 'gemini' && Boolean(s.error));
-    if (!hasGeminiError) {
+    if (!hasGeminiError && !usingUserKey && !(!hasExactPrimaryResults && !aiClient)) {
       thesaurusCache.set(cacheKey, payload);
     }
     emit({ type: 'done' });
@@ -1603,13 +1797,16 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
       res.write(`${JSON.stringify(event)}\n`);
     };
 
-    const cacheKey = q.toLowerCase();
-    const cached = definitionsCache.get(cacheKey);
-    if (cached) {
-      emit({ type: 'snapshot', data: cached });
-      emit({ type: 'done' });
-      res.end();
-      return;
+    const { client: aiClient, hasKey: hasAiKey, usingUserKey } = resolveGenAiConfig(req);
+    const cacheKey = `${q.toLowerCase()}:${hasAiKey ? 'cfg' : 'noai'}`;
+    if (!usingUserKey) {
+      const cached = definitionsCache.get(cacheKey);
+      if (cached) {
+        emit({ type: 'snapshot', data: cached });
+        emit({ type: 'done' });
+        res.end();
+        return;
+      }
     }
 
     const encoded = encodeURIComponent(q.toLowerCase());
@@ -1721,30 +1918,34 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
 
     let examplesSection: DefinitionsResponse['examplesSection'];
 
-    if (!hasExactDefinition && ai) {
-      emit({
-        type: 'pending',
-        id: 'gemini',
-        name: 'Google Gemini',
-        url: 'https://gemini.google.com/',
-        placement: 'first',
-        prompt: buildGeminiDefinitionPrompt(q),
-      });
-      const { source: geminiDef, error: geminiError, prompt } = await fetchGeminiDefinition(q);
-      if (geminiDef) {
-        sources.unshift(geminiDef);
-        emit({ type: 'source', source: geminiDef, placement: 'first' });
-      } else {
-        const errSource: DefinitionSourceResult = {
+    if (!hasExactDefinition) {
+      if (aiClient) {
+        emit({
+          type: 'pending',
           id: 'gemini',
           name: 'Google Gemini',
           url: 'https://gemini.google.com/',
-          entries: [],
-          error: geminiError || 'Could not load Google Gemini results.',
-          prompt,
-        };
-        sources.unshift(errSource);
-        emit({ type: 'source', source: errSource, placement: 'first' });
+          placement: 'first',
+          prompt: buildGeminiDefinitionPrompt(q),
+        });
+        const { source: geminiDef, error: geminiError, prompt } = await fetchGeminiDefinition(aiClient, q);
+        if (geminiDef) {
+          sources.unshift(geminiDef);
+          emit({ type: 'source', source: geminiDef, placement: 'first' });
+        } else {
+          const errSource: DefinitionSourceResult = {
+            id: 'gemini',
+            name: 'Google Gemini',
+            url: 'https://gemini.google.com/',
+            entries: [],
+            error: geminiError || 'Could not load Google Gemini results.',
+            prompt,
+          };
+          sources.unshift(errSource);
+          emit({ type: 'source', source: errSource, placement: 'first' });
+        }
+      } else {
+        emit({ type: 'needs_ai_key', scope: 'results' });
       }
     }
 
@@ -1753,9 +1954,9 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
       return;
     }
 
-    if (countDefinitionExamples(sources) < 3 && ai) {
+    if (countDefinitionExamples(sources) < 3 && aiClient) {
       emit({ type: 'pending_examples', sourceName: 'Google Gemini' });
-      const { examples: geminiExamples, prompt } = await fetchGeminiExamples(q);
+      const { examples: geminiExamples, prompt } = await fetchGeminiExamples(aiClient, q);
       if (geminiExamples.length > 0) {
         examplesSection = {
           sourceName: 'Google Gemini',
@@ -1780,7 +1981,7 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
         );
         if (sugRes.ok) {
           const sugData = (await sugRes.json()) as Array<{ word: string }>;
-          finalSuggestions = sugData.map((d) => d.word).filter((w) => w.toLowerCase() !== cacheKey);
+          finalSuggestions = sugData.map((d) => d.word).filter((w) => w.toLowerCase() !== q.toLowerCase());
         }
       } catch {
         // Ignore
@@ -1801,7 +2002,7 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
     };
 
     const hasGeminiError = sources.some((s) => s.id === 'gemini' && Boolean(s.error));
-    if (!hasGeminiError) {
+    if (!hasGeminiError && !usingUserKey && !(!hasExactDefinition && !aiClient)) {
       definitionsCache.set(cacheKey, payload);
     }
     emit({ type: 'done' });
@@ -1847,6 +2048,10 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
     });
   });
 
+  app.get('/api/ai/status', (_req, res) => {
+    res.json({ hasConfigKey: Boolean(serverGeminiApiKey) });
+  });
+
   app.get('/api/thesaurus/gemini', async (req, res) => {
     const q = cleanText(String(req.query.q || ''));
     const modeParam = String(req.query.mode || 'synonyms').toLowerCase();
@@ -1857,7 +2062,18 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
       return;
     }
 
-    const { source, error, prompt } = await fetchGeminiThesaurus(q, mode);
+    const { client: aiClient } = resolveGenAiConfig(req);
+    if (!aiClient) {
+      res.status(401).json({
+        source: null,
+        error: 'A Google Gemini API key is required.',
+        prompt: buildGeminiThesaurusPrompt(q, mode),
+        requiresApiKey: true,
+      });
+      return;
+    }
+
+    const { source, error, prompt } = await fetchGeminiThesaurus(aiClient, q, mode);
     res.json({ source, error, prompt });
   });
 
@@ -1868,7 +2084,18 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
       return;
     }
 
-    const { source, error, prompt } = await fetchGeminiDefinition(q);
+    const { client: aiClient } = resolveGenAiConfig(req);
+    if (!aiClient) {
+      res.status(401).json({
+        source: null,
+        error: 'A Google Gemini API key is required.',
+        prompt: buildGeminiDefinitionPrompt(q),
+        requiresApiKey: true,
+      });
+      return;
+    }
+
+    const { source, error, prompt } = await fetchGeminiDefinition(aiClient, q);
     res.json({ source, error, prompt });
   });
 

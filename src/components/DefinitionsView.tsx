@@ -17,6 +17,7 @@ interface DefinitionsViewProps {
   onSelectSuggestion: (word: string) => void;
   onLoadMoreSources?: () => void;
   onLoadAiResults?: () => void;
+  onChangeApiKey?: () => void;
 }
 
 function escapeRegExp(str: string): string {
@@ -98,6 +99,7 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
   onSelectSuggestion,
   onLoadMoreSources,
   onLoadAiResults,
+  onChangeApiKey,
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [copiedWord, setCopiedWord] = useState<string | null>(null);
@@ -176,7 +178,6 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
   const hasGeminiSource = data.sources.some((s) => s.id === 'gemini');
   const showAiResultsButton =
     !hasPendingInitialSources &&
-    hasAnyEntries &&
     !hasGeminiSource &&
     Boolean(onLoadAiResults);
 
@@ -414,6 +415,15 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
                     >
                       <RotateCcw className="w-3 h-3" />
                       <span>Retry</span>
+                    </button>
+                  )}
+                  {source.id === 'gemini' && onChangeApiKey && (
+                    <button
+                      type="button"
+                      onClick={onChangeApiKey}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-[#221D18] border border-[#DDD6CA] dark:border-[#3D352B] text-[#5C5349] dark:text-[#D6CDC0] hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+                    >
+                      <span>API Key</span>
                     </button>
                   )}
                 </div>

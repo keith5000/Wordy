@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Info, Moon, Sun } from 'lucide-react';
 import { AboutDialog } from './components/AboutDialog';
+import { ApiKeyDialog } from './components/ApiKeyDialog';
 import { CommandBar } from './components/CommandBar';
 import { DefinitionsView } from './components/DefinitionsView';
 import { ThesaurusView } from './components/ThesaurusView';
@@ -16,6 +17,7 @@ import type {
 
 const RECENT_STORAGE_KEY = 'wordy_recent_entries_v1';
 const THEME_STORAGE_KEY = 'wordy_theme_v1';
+const GEMINI_KEY_STORAGE_KEY = 'wordy_gemini_api_key_v1';
 const MAX_RECENT_ITEMS = 40;
 // Minimum unfocused duration before regaining focus auto-selects the search box
 const REFOCUS_SELECT_THRESHOLD_MS = 2 * 60 * 1000;
@@ -25,6 +27,21 @@ function loadInitialDarkMode(): boolean {
     return localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
   } catch {
     return false;
+  }
+}
+
+function loadStoredApiKey(): string {
+  try {
+    const raw = (localStorage.getItem(GEMINI_KEY_STORAGE_KEY) || '')
+      .trim()
+      .replace(/^["']+|["']+$/g, '')
+      .trim();
+    if (!raw || /\s/.test(raw) || !/^[\x21-\x7E]+$/.test(raw)) {
+      return '';
+    }
+    return raw;
+  } catch {
+    return '';
   }
 }
 
@@ -61,6 +78,13 @@ export default function App() {
   );
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
+  const [isApiKeyDialogOpen, setIsApiKeyDialogOpen] = useState(false);
+
+  // BYOK & optional dev config API key state
+  const [userApiKey, setUserApiKey] = useState<string>(() => loadStoredApiKey());
+  const [ignoreConfigKey, setIgnoreConfigKey] = useState(false);
+  const [hasConfigKey, setHasConfigKey] = useState(false);
+  const [configKeyChecked, setConfigKeyChecked] = useState(false);
 
   // Autocomplete state
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -82,6 +106,28 @@ export default function App() {
   const activeMoreAbortRef = useRef<AbortController | null>(null);
   const suppressSuggestFetchRef = useRef(false);
   const lastBlurAtRef = useRef<number | null>(null);
+  const restoreInputFocusRef = useRef<{
+    selectionStart: number | null;
+    selectionEnd: number | null;
+  } | null>(null);
+  const pendingAiActionRef = useRef<{
+    word: string;
+    mode: LookupMode;
+    placement: 'first' | 'end';
+  } | null>(null);
+
+  const aiConfigRef = useRef({
+    userApiKey,
+    ignoreConfigKey,
+    hasConfigKey,
+    configKeyChecked,
+  });
+  aiConfigRef.current = {
+    userApiKey,
+    ignoreConfigKey,
+    hasConfigKey,
+    configKeyChecked,
+  };
 
   // Refs for global keyboard handler to always access latest state synchronously
   const stateRef = useRef({
@@ -96,6 +142,7 @@ export default function App() {
     highlightedSuggestIndex,
     isHistoryOpen,
     isAboutOpen,
+    isApiKeyDialogOpen,
   });
   stateRef.current = {
     inputValue,
@@ -109,11 +156,27 @@ export default function App() {
     highlightedSuggestIndex,
     isHistoryOpen,
     isAboutOpen,
+    isApiKeyDialogOpen,
   };
 
-  // Focus text box on startup
+  // Focus text box on startup & check if optional server config key exists
   useEffect(() => {
     inputRef.current?.focus();
+    let cancelled = false;
+    fetch('/api/ai/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { hasConfigKey?: boolean } | null) => {
+        if (cancelled) return;
+        const hasCfg = Boolean(json?.hasConfigKey);
+        setHasConfigKey(hasCfg);
+        setConfigKeyChecked(true);
+      })
+      .catch(() => {
+        if (!cancelled) setConfigKeyChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Auto-focus and select text box when app regains focus after >= REFOCUS_SELECT_THRESHOLD_MS
@@ -129,7 +192,7 @@ export default function App() {
       lastBlurAtRef.current = null;
       if (blurredAt === null) return;
       if (Date.now() - blurredAt < REFOCUS_SELECT_THRESHOLD_MS) return;
-      if (stateRef.current.isAboutOpen) return;
+      if (stateRef.current.isAboutOpen || stateRef.current.isApiKeyDialogOpen) return;
 
       requestAnimationFrame(() => {
         const inputEl = inputRef.current;
@@ -215,6 +278,17 @@ export default function App() {
     };
   }, [inputValue]);
 
+  const buildAiHeaders = useCallback((overrideKey?: string): Record<string, string> => {
+    const activeUserKey = (overrideKey ?? aiConfigRef.current.userApiKey).trim();
+    if (activeUserKey) {
+      return { 'x-gemini-api-key': activeUserKey };
+    }
+    if (aiConfigRef.current.ignoreConfigKey) {
+      return { 'x-ignore-server-key': 'true' };
+    }
+    return {};
+  }, []);
+
   const performLookup = useCallback(async (word: string, targetMode: LookupMode) => {
     const clean = word.trim();
     if (!clean) return;
@@ -233,7 +307,10 @@ export default function App() {
       url: string,
       onEvent: (event: TEvent) => void
     ) => {
-      const res = await fetch(url, { signal: controller.signal });
+      const res = await fetch(url, {
+        signal: controller.signal,
+        headers: buildAiHeaders(),
+      });
       if (!res.ok) throw new Error('Request failed');
       if (!res.body) {
         const text = await res.text();
@@ -302,6 +379,8 @@ export default function App() {
       setDefinitionsData(currentDef);
       setIsLoading(true);
 
+      let needsAiKeyOnStream = false;
+
       try {
         await consumeNdjsonStream<DefinitionsStreamEvent>(
           `/api/definitions/stream?q=${encodeURIComponent(clean)}`,
@@ -363,6 +442,14 @@ export default function App() {
                 isExamplesLoading: false,
               };
               setDefinitionsData(currentDef);
+            } else if (ev.type === 'needs_ai_key') {
+              needsAiKeyOnStream = true;
+              pendingAiActionRef.current = {
+                word: clean,
+                mode: 'definitions',
+                placement: 'first',
+              };
+              setIsApiKeyDialogOpen(true);
             } else if (ev.type === 'suggestions') {
               currentDef = {
                 ...currentDef,
@@ -375,7 +462,9 @@ export default function App() {
                 isExamplesLoading: false,
                 sources: currentDef.sources.map((s) => ({ ...s, isLoading: false })),
               };
-              definitionsCacheRef.current.set(cacheKey, currentDef);
+              if (!needsAiKeyOnStream) {
+                definitionsCacheRef.current.set(cacheKey, currentDef);
+              }
               setDefinitionsData(currentDef);
             }
           }
@@ -420,6 +509,8 @@ export default function App() {
       };
       setThesaurusData(currentThes);
       setIsLoading(true);
+
+      let needsAiKeyOnStream = false;
 
       try {
         await consumeNdjsonStream<ThesaurusStreamEvent>(
@@ -467,6 +558,14 @@ export default function App() {
                 sources: nextSources,
               };
               setThesaurusData(currentThes);
+            } else if (ev.type === 'needs_ai_key') {
+              needsAiKeyOnStream = true;
+              pendingAiActionRef.current = {
+                word: clean,
+                mode: targetMode,
+                placement: 'first',
+              };
+              setIsApiKeyDialogOpen(true);
             } else if (ev.type === 'suggestions') {
               currentThes = {
                 ...currentThes,
@@ -478,7 +577,9 @@ export default function App() {
                 ...currentThes,
                 sources: currentThes.sources.map((s) => ({ ...s, isLoading: false })),
               };
-              thesaurusCacheRef.current.set(thesCacheKey, currentThes);
+              if (!needsAiKeyOnStream) {
+                thesaurusCacheRef.current.set(thesCacheKey, currentThes);
+              }
               setThesaurusData(currentThes);
             }
           }
@@ -493,234 +594,391 @@ export default function App() {
         }
       }
     }
-  }, []);
+  }, [buildAiHeaders]);
 
-  const handleLoadAiResults = useCallback(async () => {
-    const clean = stateRef.current.displayWord.trim();
-    const targetMode = stateRef.current.mode;
-    if (!clean) return;
+  const runAiLookup = useCallback(
+    async (
+      word: string,
+      targetMode: LookupMode,
+      placement: 'first' | 'end' = 'end',
+      overrideUserKey?: string
+    ) => {
+      const clean = word.trim();
+      if (!clean) return;
 
-    activeAiAbortRef.current?.abort();
-    const controller = new AbortController();
-    activeAiAbortRef.current = controller;
-    const cacheKey = clean.toLowerCase();
-
-    if (targetMode === 'definitions') {
-      const defaultPrompt = `definition of ${clean}`;
-      let existingKeepLast = true;
-      let existingExplicit = true;
-      setDefinitionsData((prev) => {
-        if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
-        const existingGemini = prev.sources.find((s) => s.id === 'gemini');
-        existingKeepLast = existingGemini ? Boolean(existingGemini.keepLast) : true;
-        existingExplicit = existingGemini ? Boolean(existingGemini.explicitlyLoaded) : true;
-        const loadingSource: DefinitionsResponse['sources'][number] = {
-          id: 'gemini',
-          name: 'Google Gemini',
-          url: 'https://gemini.google.com/',
-          entries: [],
-          isLoading: true,
-          keepLast: existingKeepLast,
-          explicitlyLoaded: existingExplicit,
-          prompt: existingGemini?.prompt || defaultPrompt,
-        };
-        const nextSources = existingGemini
-          ? prev.sources.map((s) => (s.id === 'gemini' ? loadingSource : s))
-          : [...prev.sources, loadingSource];
-        return {
-          ...prev,
-          sources: nextSources,
-        };
-      });
-
-      try {
-        const res = await fetch(
-          `/api/definitions/gemini?q=${encodeURIComponent(clean)}`,
-          { signal: controller.signal }
-        );
-        const json = (await res.json().catch(() => null)) as {
-          source?: DefinitionsResponse['sources'][number] | null;
-          error?: string;
-          prompt?: string;
-        } | null;
-        if (!res.ok) {
-          throw new Error(json?.error || `Gemini request failed (HTTP ${res.status}).`);
-        }
-        if (activeAiAbortRef.current !== controller) return;
-
-        const resolvedPrompt = json?.prompt || json?.source?.prompt || defaultPrompt;
-        const errorReason = json?.error || json?.source?.error;
-        const finalSource: DefinitionsResponse['sources'][number] = json?.source
-          ? {
-              ...json.source,
-              isLoading: false,
-              keepLast: existingKeepLast,
-              explicitlyLoaded: existingExplicit,
-              prompt: resolvedPrompt,
+      const explicitOverride = (overrideUserKey || '').trim();
+      if (!explicitOverride && !aiConfigRef.current.userApiKey.trim()) {
+        if (!aiConfigRef.current.configKeyChecked) {
+          try {
+            const statusRes = await fetch('/api/ai/status');
+            if (statusRes.ok) {
+              const statusJson = (await statusRes.json()) as { hasConfigKey?: boolean };
+              const hasCfg = Boolean(statusJson.hasConfigKey);
+              aiConfigRef.current = {
+                ...aiConfigRef.current,
+                hasConfigKey: hasCfg,
+                configKeyChecked: true,
+              };
+              setHasConfigKey(hasCfg);
+              setConfigKeyChecked(true);
             }
-          : {
-              id: 'gemini',
-              name: 'Google Gemini',
-              url: 'https://gemini.google.com/',
-              entries: [],
-              error: errorReason || 'Google Gemini returned no definitions.',
-              isLoading: false,
-              keepLast: existingKeepLast,
-              explicitlyLoaded: existingExplicit,
-              prompt: resolvedPrompt,
-            };
-
-        setDefinitionsData((prev) => {
-          if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
-          const exists = prev.sources.some((s) => s.id === 'gemini');
-          const next: DefinitionsResponse = {
-            ...prev,
-            sources: exists
-              ? prev.sources.map((s) => (s.id === 'gemini' ? finalSource : s))
-              : [...prev.sources, finalSource],
-          };
-          if (!finalSource.error) {
-            definitionsCacheRef.current.set(cacheKey, next);
+          } catch {
+            // Treat as unavailable if status endpoint fails
           }
-          return next;
-        });
-      } catch (err) {
-        if ((err as Error).name === 'AbortError') return;
-        const message =
-          err instanceof Error && err.message
-            ? err.message
-            : 'Could not reach Google Gemini. Please try again.';
+        }
+
+        const hasKnownKey =
+          Boolean(aiConfigRef.current.userApiKey.trim()) ||
+          (aiConfigRef.current.hasConfigKey && !aiConfigRef.current.ignoreConfigKey);
+        if (!hasKnownKey) {
+          pendingAiActionRef.current = { word: clean, mode: targetMode, placement };
+          setIsApiKeyDialogOpen(true);
+          return;
+        }
+      }
+
+      activeAiAbortRef.current?.abort();
+      const controller = new AbortController();
+      activeAiAbortRef.current = controller;
+      const cacheKey = clean.toLowerCase();
+      const requestHeaders = buildAiHeaders(overrideUserKey);
+
+      if (targetMode === 'definitions') {
+        const defaultPrompt = `definition of ${clean}`;
+        let existingKeepLast = placement === 'end';
+        let existingExplicit = placement === 'end';
         setDefinitionsData((prev) => {
           if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
-          const errorSource: DefinitionsResponse['sources'][number] = {
+          const existingGemini = prev.sources.find((s) => s.id === 'gemini');
+          existingKeepLast = existingGemini ? Boolean(existingGemini.keepLast) : placement === 'end';
+          existingExplicit = existingGemini
+            ? Boolean(existingGemini.explicitlyLoaded)
+            : placement === 'end';
+          const loadingSource: DefinitionsResponse['sources'][number] = {
             id: 'gemini',
             name: 'Google Gemini',
             url: 'https://gemini.google.com/',
             entries: [],
-            error: message,
-            isLoading: false,
+            isLoading: true,
             keepLast: existingKeepLast,
             explicitlyLoaded: existingExplicit,
-            prompt: defaultPrompt,
+            prompt: existingGemini?.prompt || defaultPrompt,
           };
-          const exists = prev.sources.some((s) => s.id === 'gemini');
+          const nextSources = existingGemini
+            ? prev.sources.map((s) => (s.id === 'gemini' ? loadingSource : s))
+            : placement === 'first'
+              ? [loadingSource, ...prev.sources]
+              : [...prev.sources, loadingSource];
           return {
             ...prev,
-            sources: exists
-              ? prev.sources.map((s) => (s.id === 'gemini' ? errorSource : s))
-              : [...prev.sources, errorSource],
+            sources: nextSources,
           };
         });
-      }
-    } else {
-      const thesCacheKey = `${targetMode}:${cacheKey}`;
-      const defaultPrompt = `${targetMode} for ${clean}`;
-      let existingKeepLast = true;
-      let existingExplicit = true;
-      setThesaurusData((prev) => {
-        if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
-        const existingGemini = prev.sources.find((s) => s.id === 'gemini');
-        existingKeepLast = existingGemini ? Boolean(existingGemini.keepLast) : true;
-        existingExplicit = existingGemini ? Boolean(existingGemini.explicitlyLoaded) : true;
-        const loadingSource: ThesaurusResponse['sources'][number] = {
-          id: 'gemini',
-          name: 'Google Gemini',
-          url: 'https://gemini.google.com/',
-          senses: [],
-          isLoading: true,
-          keepLast: existingKeepLast,
-          explicitlyLoaded: existingExplicit,
-          prompt: existingGemini?.prompt || defaultPrompt,
-        };
-        const nextSources = existingGemini
-          ? prev.sources.map((s) => (s.id === 'gemini' ? loadingSource : s))
-          : [...prev.sources, loadingSource];
-        return {
-          ...prev,
-          sources: nextSources,
-        };
-      });
 
-      try {
-        const res = await fetch(
-          `/api/thesaurus/gemini?q=${encodeURIComponent(clean)}&mode=${targetMode}`,
-          { signal: controller.signal }
-        );
-        const json = (await res.json().catch(() => null)) as {
-          source?: ThesaurusResponse['sources'][number] | null;
-          error?: string;
-          prompt?: string;
-        } | null;
-        if (!res.ok) {
-          throw new Error(json?.error || `Gemini request failed (HTTP ${res.status}).`);
-        }
-        if (activeAiAbortRef.current !== controller) return;
+        try {
+          const res = await fetch(
+            `/api/definitions/gemini?q=${encodeURIComponent(clean)}`,
+            { signal: controller.signal, headers: requestHeaders }
+          );
+          const json = (await res.json().catch(() => null)) as {
+            source?: DefinitionsResponse['sources'][number] | null;
+            error?: string;
+            prompt?: string;
+            requiresApiKey?: boolean;
+          } | null;
+          if (res.status === 401 && json?.requiresApiKey) {
+            if (activeAiAbortRef.current !== controller) return;
+            setDefinitionsData((prev) => {
+              if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+              return {
+                ...prev,
+                sources: prev.sources.filter((s) => s.id !== 'gemini'),
+              };
+            });
+            pendingAiActionRef.current = { word: clean, mode: targetMode, placement };
+            setIsApiKeyDialogOpen(true);
+            return;
+          }
+          if (!res.ok) {
+            throw new Error(json?.error || `Gemini request failed (HTTP ${res.status}).`);
+          }
+          if (activeAiAbortRef.current !== controller) return;
 
-        const resolvedPrompt = json?.prompt || json?.source?.prompt || defaultPrompt;
-        const errorReason = json?.error || json?.source?.error;
-        const finalSource: ThesaurusResponse['sources'][number] = json?.source
-          ? {
-              ...json.source,
-              isLoading: false,
-              keepLast: existingKeepLast,
-              explicitlyLoaded: existingExplicit,
-              prompt: resolvedPrompt,
+          const resolvedPrompt = json?.prompt || json?.source?.prompt || defaultPrompt;
+          const errorReason = json?.error || json?.source?.error;
+          const finalSource: DefinitionsResponse['sources'][number] = json?.source
+            ? {
+                ...json.source,
+                isLoading: false,
+                keepLast: existingKeepLast,
+                explicitlyLoaded: existingExplicit,
+                prompt: resolvedPrompt,
+              }
+            : {
+                id: 'gemini',
+                name: 'Google Gemini',
+                url: 'https://gemini.google.com/',
+                entries: [],
+                error: errorReason || 'Google Gemini returned no definitions.',
+                isLoading: false,
+                keepLast: existingKeepLast,
+                explicitlyLoaded: existingExplicit,
+                prompt: resolvedPrompt,
+              };
+
+          setDefinitionsData((prev) => {
+            if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+            const exists = prev.sources.some((s) => s.id === 'gemini');
+            const next: DefinitionsResponse = {
+              ...prev,
+              sources: exists
+                ? prev.sources.map((s) => (s.id === 'gemini' ? finalSource : s))
+                : placement === 'first'
+                  ? [finalSource, ...prev.sources]
+                  : [...prev.sources, finalSource],
+            };
+            if (!finalSource.error) {
+              definitionsCacheRef.current.set(cacheKey, next);
             }
-          : {
+            return next;
+          });
+        } catch (err) {
+          if ((err as Error).name === 'AbortError') return;
+          const message =
+            err instanceof Error && err.message
+              ? err.message
+              : 'Could not reach Google Gemini. Please try again.';
+          setDefinitionsData((prev) => {
+            if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+            const errorSource: DefinitionsResponse['sources'][number] = {
               id: 'gemini',
               name: 'Google Gemini',
               url: 'https://gemini.google.com/',
-              senses: [],
-              error: errorReason || `Google Gemini returned no ${targetMode}.`,
+              entries: [],
+              error: message,
               isLoading: false,
               keepLast: existingKeepLast,
               explicitlyLoaded: existingExplicit,
-              prompt: resolvedPrompt,
+              prompt: defaultPrompt,
             };
-
+            const exists = prev.sources.some((s) => s.id === 'gemini');
+            return {
+              ...prev,
+              sources: exists
+                ? prev.sources.map((s) => (s.id === 'gemini' ? errorSource : s))
+                : placement === 'first'
+                  ? [errorSource, ...prev.sources]
+                  : [...prev.sources, errorSource],
+            };
+          });
+        }
+      } else {
+        const thesCacheKey = `${targetMode}:${cacheKey}`;
+        const defaultPrompt = `${targetMode} for ${clean}`;
+        let existingKeepLast = placement === 'end';
+        let existingExplicit = placement === 'end';
         setThesaurusData((prev) => {
           if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
-          const exists = prev.sources.some((s) => s.id === 'gemini');
-          const next: ThesaurusResponse = {
-            ...prev,
-            sources: exists
-              ? prev.sources.map((s) => (s.id === 'gemini' ? finalSource : s))
-              : [...prev.sources, finalSource],
-          };
-          if (!finalSource.error) {
-            thesaurusCacheRef.current.set(thesCacheKey, next);
-          }
-          return next;
-        });
-      } catch (err) {
-        if ((err as Error).name === 'AbortError') return;
-        const message =
-          err instanceof Error && err.message
-            ? err.message
-            : 'Could not reach Google Gemini. Please try again.';
-        setThesaurusData((prev) => {
-          if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
-          const errorSource: ThesaurusResponse['sources'][number] = {
+          const existingGemini = prev.sources.find((s) => s.id === 'gemini');
+          existingKeepLast = existingGemini ? Boolean(existingGemini.keepLast) : placement === 'end';
+          existingExplicit = existingGemini
+            ? Boolean(existingGemini.explicitlyLoaded)
+            : placement === 'end';
+          const loadingSource: ThesaurusResponse['sources'][number] = {
             id: 'gemini',
             name: 'Google Gemini',
             url: 'https://gemini.google.com/',
             senses: [],
-            error: message,
-            isLoading: false,
+            isLoading: true,
             keepLast: existingKeepLast,
             explicitlyLoaded: existingExplicit,
-            prompt: defaultPrompt,
+            prompt: existingGemini?.prompt || defaultPrompt,
           };
-          const exists = prev.sources.some((s) => s.id === 'gemini');
+          const nextSources = existingGemini
+            ? prev.sources.map((s) => (s.id === 'gemini' ? loadingSource : s))
+            : placement === 'first'
+              ? [loadingSource, ...prev.sources]
+              : [...prev.sources, loadingSource];
           return {
             ...prev,
-            sources: exists
-              ? prev.sources.map((s) => (s.id === 'gemini' ? errorSource : s))
-              : [...prev.sources, errorSource],
+            sources: nextSources,
           };
         });
+
+        try {
+          const res = await fetch(
+            `/api/thesaurus/gemini?q=${encodeURIComponent(clean)}&mode=${targetMode}`,
+            { signal: controller.signal, headers: requestHeaders }
+          );
+          const json = (await res.json().catch(() => null)) as {
+            source?: ThesaurusResponse['sources'][number] | null;
+            error?: string;
+            prompt?: string;
+            requiresApiKey?: boolean;
+          } | null;
+          if (res.status === 401 && json?.requiresApiKey) {
+            if (activeAiAbortRef.current !== controller) return;
+            setThesaurusData((prev) => {
+              if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+              return {
+                ...prev,
+                sources: prev.sources.filter((s) => s.id !== 'gemini'),
+              };
+            });
+            pendingAiActionRef.current = { word: clean, mode: targetMode, placement };
+            setIsApiKeyDialogOpen(true);
+            return;
+          }
+          if (!res.ok) {
+            throw new Error(json?.error || `Gemini request failed (HTTP ${res.status}).`);
+          }
+          if (activeAiAbortRef.current !== controller) return;
+
+          const resolvedPrompt = json?.prompt || json?.source?.prompt || defaultPrompt;
+          const errorReason = json?.error || json?.source?.error;
+          const finalSource: ThesaurusResponse['sources'][number] = json?.source
+            ? {
+                ...json.source,
+                isLoading: false,
+                keepLast: existingKeepLast,
+                explicitlyLoaded: existingExplicit,
+                prompt: resolvedPrompt,
+              }
+            : {
+                id: 'gemini',
+                name: 'Google Gemini',
+                url: 'https://gemini.google.com/',
+                senses: [],
+                error: errorReason || `Google Gemini returned no ${targetMode}.`,
+                isLoading: false,
+                keepLast: existingKeepLast,
+                explicitlyLoaded: existingExplicit,
+                prompt: resolvedPrompt,
+              };
+
+          setThesaurusData((prev) => {
+            if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+            const exists = prev.sources.some((s) => s.id === 'gemini');
+            const next: ThesaurusResponse = {
+              ...prev,
+              sources: exists
+                ? prev.sources.map((s) => (s.id === 'gemini' ? finalSource : s))
+                : placement === 'first'
+                  ? [finalSource, ...prev.sources]
+                  : [...prev.sources, finalSource],
+            };
+            if (!finalSource.error) {
+              thesaurusCacheRef.current.set(thesCacheKey, next);
+            }
+            return next;
+          });
+        } catch (err) {
+          if ((err as Error).name === 'AbortError') return;
+          const message =
+            err instanceof Error && err.message
+              ? err.message
+              : 'Could not reach Google Gemini. Please try again.';
+          setThesaurusData((prev) => {
+            if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+            const errorSource: ThesaurusResponse['sources'][number] = {
+              id: 'gemini',
+              name: 'Google Gemini',
+              url: 'https://gemini.google.com/',
+              senses: [],
+              error: message,
+              isLoading: false,
+              keepLast: existingKeepLast,
+              explicitlyLoaded: existingExplicit,
+              prompt: defaultPrompt,
+            };
+            const exists = prev.sources.some((s) => s.id === 'gemini');
+            return {
+              ...prev,
+              sources: exists
+                ? prev.sources.map((s) => (s.id === 'gemini' ? errorSource : s))
+                : placement === 'first'
+                  ? [errorSource, ...prev.sources]
+                  : [...prev.sources, errorSource],
+            };
+          });
+        }
       }
+    },
+    [buildAiHeaders]
+  );
+
+  const handleLoadAiResults = useCallback(() => {
+    const clean = stateRef.current.displayWord.trim();
+    const targetMode = stateRef.current.mode;
+    if (!clean) return;
+    void runAiLookup(clean, targetMode, 'end');
+  }, [runAiLookup]);
+
+  const handleSaveApiKey = useCallback(
+    (newKey: string) => {
+      const cleaned = newKey.trim();
+      if (!cleaned) return;
+      try {
+        localStorage.setItem(GEMINI_KEY_STORAGE_KEY, cleaned);
+      } catch {
+        // Ignore storage errors
+      }
+      aiConfigRef.current = {
+        ...aiConfigRef.current,
+        userApiKey: cleaned,
+        ignoreConfigKey: false,
+      };
+      setUserApiKey(cleaned);
+      setIgnoreConfigKey(false);
+      setIsApiKeyDialogOpen(false);
+      thesaurusCacheRef.current.clear();
+      definitionsCacheRef.current.clear();
+
+      const pending = pendingAiActionRef.current;
+      pendingAiActionRef.current = null;
+      if (pending) {
+        void runAiLookup(pending.word, pending.mode, pending.placement, cleaned);
+      }
+    },
+    [runAiLookup]
+  );
+
+  const handleClearApiKey = useCallback(() => {
+    activeAiAbortRef.current?.abort();
+    pendingAiActionRef.current = null;
+    try {
+      localStorage.removeItem(GEMINI_KEY_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
     }
+    aiConfigRef.current = {
+      ...aiConfigRef.current,
+      userApiKey: '',
+      ignoreConfigKey: true,
+    };
+    setUserApiKey('');
+    setIgnoreConfigKey(true);
+    thesaurusCacheRef.current.clear();
+    definitionsCacheRef.current.clear();
+    setThesaurusData((prev) =>
+      prev && prev.sources.some((s) => s.id === 'gemini' && s.isLoading)
+        ? { ...prev, sources: prev.sources.filter((s) => !(s.id === 'gemini' && s.isLoading)) }
+        : prev
+    );
+    setDefinitionsData((prev) =>
+      prev && prev.sources.some((s) => s.id === 'gemini' && s.isLoading)
+        ? { ...prev, sources: prev.sources.filter((s) => !(s.id === 'gemini' && s.isLoading)) }
+        : prev
+    );
+  }, []);
+
+  const handleOpenApiKeyForCurrent = useCallback(() => {
+    const clean = stateRef.current.displayWord.trim();
+    const targetMode = stateRef.current.mode;
+    if (clean) {
+      pendingAiActionRef.current = { word: clean, mode: targetMode, placement: 'end' };
+    }
+    setIsApiKeyDialogOpen(true);
   }, []);
 
   const handleLoadMoreSources = useCallback(async () => {
@@ -1069,10 +1327,15 @@ export default function App() {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing) return;
 
-      // 1. Esc: Close About dialog if open; if focused in empty text box with recent entries closed,
+      // 1. Esc: Close open dialogs first; if focused in empty text box with recent entries closed,
       // clear results/default screen; otherwise return focus to text box and clear its value.
       if (e.key === 'Escape') {
         e.preventDefault();
+        if (stateRef.current.isApiKeyDialogOpen) {
+          pendingAiActionRef.current = null;
+          setIsApiKeyDialogOpen(false);
+          return;
+        }
         if (stateRef.current.isAboutOpen) {
           setIsAboutOpen(false);
           return;
@@ -1109,7 +1372,7 @@ export default function App() {
         return;
       }
 
-      if (stateRef.current.isAboutOpen) {
+      if (stateRef.current.isAboutOpen || stateRef.current.isApiKeyDialogOpen) {
         return;
       }
 
@@ -1199,7 +1462,7 @@ export default function App() {
     };
 
     const handleGlobalPaste = (e: ClipboardEvent) => {
-      if (stateRef.current.isAboutOpen) return;
+      if (stateRef.current.isAboutOpen || stateRef.current.isApiKeyDialogOpen) return;
       const inputEl = inputRef.current;
       if (!inputEl || document.activeElement === inputEl) return;
 
@@ -1216,6 +1479,61 @@ export default function App() {
       });
     };
 
+    const handleGlobalMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0) {
+        restoreInputFocusRef.current = null;
+        return;
+      }
+      if (stateRef.current.isAboutOpen || stateRef.current.isApiKeyDialogOpen) {
+        restoreInputFocusRef.current = null;
+        return;
+      }
+      const inputEl = inputRef.current;
+      if (!inputEl || document.activeElement !== inputEl) {
+        restoreInputFocusRef.current = null;
+        return;
+      }
+      const target = e.target as Element | null;
+      if (
+        target &&
+        target.closest(
+          'a, button, input, textarea, select, option, label[for], summary, [contenteditable=""], [contenteditable="true"], [tabindex]:not([tabindex="-1"]), [role="button"], [role="tab"], [role="option"], [role="menuitem"], [role="link"]'
+        )
+      ) {
+        restoreInputFocusRef.current = null;
+        return;
+      }
+      restoreInputFocusRef.current = {
+        selectionStart: inputEl.selectionStart,
+        selectionEnd: inputEl.selectionEnd,
+      };
+    };
+
+    const handleGlobalClick = () => {
+      const pending = restoreInputFocusRef.current;
+      restoreInputFocusRef.current = null;
+      if (!pending) return;
+      if (stateRef.current.isAboutOpen || stateRef.current.isApiKeyDialogOpen) return;
+      if (window.getSelection()?.toString()) return;
+      const inputEl = inputRef.current;
+      if (!inputEl) return;
+      if (
+        document.activeElement &&
+        document.activeElement !== document.body &&
+        document.activeElement !== inputEl
+      ) {
+        return;
+      }
+      inputEl.focus({ preventScroll: true });
+      if (pending.selectionStart !== null && pending.selectionEnd !== null) {
+        try {
+          inputEl.setSelectionRange(pending.selectionStart, pending.selectionEnd);
+        } catch {
+          // Ignore selection restoration errors
+        }
+      }
+    };
+
     const handleGlobalMouseUp = (e: MouseEvent) => {
       // Windows mouse side buttons (3 = Back, 4 = Forward)
       if (e.button === 3) {
@@ -1229,10 +1547,14 @@ export default function App() {
 
     window.addEventListener('keydown', handleGlobalKeyDown);
     window.addEventListener('paste', handleGlobalPaste);
+    document.addEventListener('mousedown', handleGlobalMouseDown);
+    document.addEventListener('click', handleGlobalClick);
     window.addEventListener('mouseup', handleGlobalMouseUp);
     return () => {
       window.removeEventListener('keydown', handleGlobalKeyDown);
       window.removeEventListener('paste', handleGlobalPaste);
+      document.removeEventListener('mousedown', handleGlobalMouseDown);
+      document.removeEventListener('click', handleGlobalClick);
       window.removeEventListener('mouseup', handleGlobalMouseUp);
     };
   }, [goBack, goForward, submitWord]);
@@ -1353,6 +1675,7 @@ export default function App() {
               onSelectSuggestion={(sug) => submitWord(sug)}
               onLoadMoreSources={handleLoadMoreSources}
               onLoadAiResults={handleLoadAiResults}
+              onChangeApiKey={handleOpenApiKeyForCurrent}
             />
           ) : (
             <ThesaurusView
@@ -1371,6 +1694,7 @@ export default function App() {
               onSelectSuggestion={(sug) => submitWord(sug)}
               onLoadMoreSources={handleLoadMoreSources}
               onLoadAiResults={handleLoadAiResults}
+              onChangeApiKey={handleOpenApiKeyForCurrent}
             />
           )}
         </div>
@@ -1406,6 +1730,17 @@ export default function App() {
         isOpen={isAboutOpen}
         onClose={() => setIsAboutOpen(false)}
         buildTimestamp={__APP_BUILD_TIMESTAMP__}
+        hasActiveApiKey={Boolean(userApiKey.trim()) || (hasConfigKey && !ignoreConfigKey)}
+        onClearApiKey={handleClearApiKey}
+      />
+
+      <ApiKeyDialog
+        isOpen={isApiKeyDialogOpen}
+        onClose={() => {
+          pendingAiActionRef.current = null;
+          setIsApiKeyDialogOpen(false);
+        }}
+        onSaveKey={handleSaveApiKey}
       />
     </div>
   );

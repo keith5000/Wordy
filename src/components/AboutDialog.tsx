@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ExternalLink, X } from 'lucide-react';
 
 interface AboutDialogProps {
   isOpen: boolean;
   onClose: () => void;
   buildTimestamp: string;
+  hasActiveApiKey: boolean;
+  onClearApiKey: () => void;
 }
 
 function formatBuildTimestamp(iso: string): string {
@@ -24,7 +26,19 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
   isOpen,
   onClose,
   buildTimestamp,
+  hasActiveApiKey,
+  onClearApiKey,
 }) => {
+  const [isConfirmingClear, setIsConfirmingClear] = useState(false);
+  const [justCleared, setJustCleared] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setIsConfirmingClear(false);
+      setJustCleared(false);
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const formattedBuild = formatBuildTimestamp(buildTimestamp);
@@ -98,7 +112,61 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
             </dd>
           </div>
         </dl>
+
+        <div className="pt-3 border-t border-[#F2EFE9] dark:border-[#2E2822]">
+          {isConfirmingClear ? (
+            <div className="space-y-2.5">
+              <p className="text-xs text-[#433D36] dark:text-[#D6CDC0] leading-relaxed">
+                Clear the active Google API key? You will be prompted to enter a key the next time AI results are needed.
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsConfirmingClear(false)}
+                  className="px-2.5 py-1 rounded-lg text-xs font-medium text-[#5C5349] dark:text-[#D6CDC0] bg-[#F2EFE9] dark:bg-[#2A241E] hover:bg-[#EAE5DC] dark:hover:bg-[#332C24] transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClearApiKey();
+                    setIsConfirmingClear(false);
+                    setJustCleared(true);
+                  }}
+                  className="px-2.5 py-1 rounded-lg text-xs font-medium bg-[#B43C2E] dark:bg-[#C94A3B] text-white hover:bg-[#992F23] dark:hover:bg-[#B43C2E] transition-colors cursor-pointer"
+                >
+                  Confirm
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={!hasActiveApiKey}
+                onClick={() => {
+                  setJustCleared(false);
+                  setIsConfirmingClear(true);
+                }}
+                className="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-[#1B1713] border border-[#DDD6CA] dark:border-[#3D352B] text-[#5C5349] dark:text-[#D6CDC0] hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A] disabled:opacity-45 disabled:pointer-events-none transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+              >
+                Clear API Key
+              </button>
+              {justCleared ? (
+                <span className="text-[11px] text-[#3F624D] dark:text-[#7FB092]">
+                  Cleared
+                </span>
+              ) : !hasActiveApiKey ? (
+                <span className="text-[11px] text-[#6E655B] dark:text-[#9E9487]">
+                  No key set
+                </span>
+              ) : null}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
 };
+

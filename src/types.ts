@@ -82,6 +82,7 @@ export type ThesaurusStreamEvent =
   | { type: 'pending'; id: ThesaurusSourceResult['id']; name: string; url: string; placement?: 'first' | 'end'; prompt?: string }
   | { type: 'remove_pending'; id: ThesaurusSourceResult['id'] }
   | { type: 'source'; source: ThesaurusSourceResult; placement?: 'first' | 'end' }
+  | { type: 'needs_ai_key'; scope: 'results' }
   | { type: 'suggestions'; suggestions: string[] }
   | { type: 'done' };
 
@@ -98,6 +99,7 @@ export type DefinitionsStreamEvent =
     }
   | { type: 'pending_examples'; sourceName: string }
   | { type: 'examples'; examplesSection?: DefinitionsResponse['examplesSection'] }
+  | { type: 'needs_ai_key'; scope: 'results' }
   | { type: 'suggestions'; suggestions: string[] }
   | { type: 'done' };
 
