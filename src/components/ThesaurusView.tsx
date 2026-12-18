@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Copy, ExternalLink, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Copy, ExternalLink, RotateCcw, Sparkles } from 'lucide-react';
 import type { ThesaurusResponse, ThesaurusSense, ThesaurusSourceResult, WordToken } from '../types';
 
 interface ThesaurusViewProps {
@@ -16,6 +16,7 @@ interface ThesaurusViewProps {
   onWordClick: (word: string) => void;
   onReturnToEntered: () => void;
   onSelectSuggestion: (word: string) => void;
+  onLoadAiResults?: () => void;
 }
 
 function getTokensForMode(sense: ThesaurusSense, mode: 'synonyms' | 'antonyms'): WordToken[] {
@@ -77,7 +78,7 @@ function renderClickableCommaTerms(
     if (!part) return null;
     if (/^\s*,\s*$/.test(part)) {
       return (
-        <span key={idx} className="text-[#433D36] dark:text-[#D6CDC0]">
+        <span key={idx} className="text-[14px] leading-snug text-[#433D36] dark:text-[#D6CDC0]">
           {part}
         </span>
       );
@@ -85,7 +86,7 @@ function renderClickableCommaTerms(
     const lookupWord = normalizeClickedMeaningTerm(part, stripAsInInfinitive);
     if (!lookupWord) {
       return (
-        <span key={idx} className="text-[#433D36] dark:text-[#D6CDC0]">
+        <span key={idx} className="text-[14px] leading-snug text-[#433D36] dark:text-[#D6CDC0]">
           {part}
         </span>
       );
@@ -95,7 +96,7 @@ function renderClickableCommaTerms(
         key={idx}
         type="button"
         onClick={() => onWordClick(lookupWord)}
-        className="inline p-0 m-0 bg-transparent border-0 text-left font-normal text-[#433D36] dark:text-[#D6CDC0] hover:text-[#783B25] dark:hover:text-[#E3A48A] active:text-[#5B2A1A] dark:active:text-[#F1EAE0] cursor-pointer transition-colors focus-visible:outline-none focus-visible:underline"
+        className="inline p-0 m-0 bg-transparent border-0 text-left text-[14px] leading-snug font-normal text-[#433D36] dark:text-[#D6CDC0] hover:text-[#783B25] dark:hover:text-[#E3A48A] active:text-[#5B2A1A] dark:active:text-[#F1EAE0] cursor-pointer transition-colors focus-visible:outline-none focus-visible:underline"
       >
         {part}
       </button>
@@ -118,15 +119,17 @@ function renderSenseMeaning(
       const [, prefix, termsPart, rest] = asInMatch;
       return (
         <>
-          <span className="text-[#433D36] dark:text-[#D6CDC0]">{prefix}</span>
+          <span className="text-[14px] leading-snug text-[#433D36] dark:text-[#D6CDC0]">{prefix}</span>
           {renderClickableCommaTerms(termsPart, true, onWordClick)}
-          {rest && <span className="text-[#433D36] dark:text-[#D6CDC0]">{rest}</span>}
+          {rest && (
+            <span className="text-[14px] leading-snug text-[#433D36] dark:text-[#D6CDC0]">{rest}</span>
+          )}
         </>
       );
     }
   }
 
-  return <span className="text-[#433D36] dark:text-[#D6CDC0]">{meaning}</span>;
+  return <span className="text-[14px] leading-snug text-[#433D36] dark:text-[#D6CDC0]">{meaning}</span>;
 }
 
 export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
@@ -143,6 +146,7 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
   onWordClick,
   onReturnToEntered,
   onSelectSuggestion,
+  onLoadAiResults,
 }) => {
   const [copiedWord, setCopiedWord] = useState<string | null>(null);
 
@@ -191,10 +195,14 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
   );
 
   const sortedSources = [...data.sources].sort((a, b) => {
-    const aEmpty = !a.isLoading && countSourceWords(a, mode) === 0 ? 1 : 0;
-    const bEmpty = !b.isLoading && countSourceWords(b, mode) === 0 ? 1 : 0;
-    return aEmpty - bEmpty;
+    const aOrder = a.keepLast ? 2 : !a.isLoading && countSourceWords(a, mode) === 0 ? 1 : 0;
+    const bOrder = b.keepLast ? 2 : !b.isLoading && countSourceWords(b, mode) === 0 ? 1 : 0;
+    return aOrder - bOrder;
   });
+
+  const hasGeminiSource = data.sources.some((s) => s.id === 'gemini');
+  const showAiResultsButton =
+    !hasPendingSources && totalMatchesAcrossAll > 0 && !hasGeminiSource && Boolean(onLoadAiResults);
 
   const similarTerms: string[] = [];
   const seenSimilar = new Set<string>([displayWord.trim().toLowerCase()]);
@@ -211,7 +219,7 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
   return (
     <div className="space-y-4 pb-6">
       {/* Results Navigation + Active Headword Header */}
-      <div className="space-y-0.5">
+      <div>
         <div className="flex items-center gap-1.5 flex-wrap -ml-1">
           <div className="flex items-center gap-0.5">
             <button
@@ -249,7 +257,11 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
           )}
         </div>
 
-        <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <div
+          className={`flex flex-wrap items-baseline justify-between gap-3 ${
+            isDrilledDown ? 'mt-[1px]' : '-mt-[3px]'
+          }`}
+        >
           <div className="flex items-baseline gap-3 min-w-0">
             <h1 className="font-serif text-3xl sm:text-[34px] font-semibold tracking-tight text-[#26231F] dark:text-[#F1EAE0] leading-tight break-words">
               {displayWord}
@@ -361,7 +373,10 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
                     Loading…
                   </span>
                 ) : (
-                  <span className="text-xs text-[#6E655B] dark:text-[#9E9487] font-mono tabular-nums">
+                  <span
+                    title={source.prompt ? `Prompt: ${source.prompt}` : undefined}
+                    className="text-xs text-[#6E655B] dark:text-[#9E9487] font-mono tabular-nums"
+                  >
                     {uniqueCount} {mode === 'synonyms' ? 'syn' : 'ant'}
                     {sensesWithTokens.length > 0 &&
                       ` · ${sensesWithTokens.length} ${sensesWithTokens.length === 1 ? 'sense' : 'senses'}`}
@@ -436,7 +451,9 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
                               </span>
                             )}
                             {sense.meaning && (
-                              <span>{renderSenseMeaning(sense.meaning, source.id, onWordClick)}</span>
+                              <span className="text-[14px] leading-snug">
+                                {renderSenseMeaning(sense.meaning, source.id, onWordClick)}
+                              </span>
                             )}
                           </div>
                           {sense.example && (
@@ -499,6 +516,19 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
           </section>
         );
       })}
+
+      {showAiResultsButton && (
+        <div className="pt-4 border-t border-[#EAE5DC] dark:border-[#2E2822]">
+          <button
+            type="button"
+            onClick={onLoadAiResults}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-[#221D18] border border-[#DDD6CA] dark:border-[#3D352B] text-[#5C5349] dark:text-[#D6CDC0] hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>AI results</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 };

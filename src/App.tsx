@@ -72,11 +72,13 @@ export default function App() {
   const [definitionsData, setDefinitionsData] = useState<DefinitionsResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isScreenCleared, setIsScreenCleared] = useState(false);
 
   // In-memory client caches for instant Back/Forward & mode switching
   const thesaurusCacheRef = useRef<Map<string, ThesaurusResponse>>(new Map());
   const definitionsCacheRef = useRef<Map<string, DefinitionsResponse>>(new Map());
   const activeFetchAbortRef = useRef<AbortController | null>(null);
+  const activeAiAbortRef = useRef<AbortController | null>(null);
   const suppressSuggestFetchRef = useRef(false);
   const lastBlurAtRef = useRef<number | null>(null);
 
@@ -91,6 +93,7 @@ export default function App() {
     suggestions,
     isSuggestOpen,
     highlightedSuggestIndex,
+    isHistoryOpen,
     isAboutOpen,
   });
   stateRef.current = {
@@ -103,6 +106,7 @@ export default function App() {
     suggestions,
     isSuggestOpen,
     highlightedSuggestIndex,
+    isHistoryOpen,
     isAboutOpen,
   };
 
@@ -215,6 +219,7 @@ export default function App() {
     if (!clean) return;
 
     activeFetchAbortRef.current?.abort();
+    activeAiAbortRef.current?.abort();
     const controller = new AbortController();
     activeFetchAbortRef.current = controller;
 
@@ -486,6 +491,170 @@ export default function App() {
     }
   }, []);
 
+  const handleLoadAiResults = useCallback(async () => {
+    const clean = stateRef.current.displayWord.trim();
+    const targetMode = stateRef.current.mode;
+    if (!clean) return;
+
+    activeAiAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeAiAbortRef.current = controller;
+    const cacheKey = clean.toLowerCase();
+
+    if (targetMode === 'definitions') {
+      setDefinitionsData((prev) => {
+        if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+        const withoutGemini = prev.sources.filter((s) => s.id !== 'gemini');
+        return {
+          ...prev,
+          sources: [
+            ...withoutGemini,
+            {
+              id: 'gemini',
+              name: 'Google Gemini',
+              url: 'https://gemini.google.com/',
+              entries: [],
+              isLoading: true,
+              keepLast: true,
+            },
+          ],
+        };
+      });
+
+      try {
+        const res = await fetch(
+          `/api/definitions/gemini?q=${encodeURIComponent(clean)}`,
+          { signal: controller.signal }
+        );
+        if (!res.ok) throw new Error('Failed to load AI results');
+        const json = (await res.json()) as {
+          source: DefinitionsResponse['sources'][number] | null;
+        };
+        if (activeAiAbortRef.current !== controller) return;
+
+        const finalSource: DefinitionsResponse['sources'][number] = json.source
+          ? { ...json.source, isLoading: false, keepLast: true }
+          : {
+              id: 'gemini',
+              name: 'Google Gemini',
+              url: 'https://gemini.google.com/',
+              entries: [],
+              error: 'AI results are currently unavailable.',
+              isLoading: false,
+              keepLast: true,
+            };
+
+        setDefinitionsData((prev) => {
+          if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+          const withoutGemini = prev.sources.filter((s) => s.id !== 'gemini');
+          const next: DefinitionsResponse = {
+            ...prev,
+            sources: [...withoutGemini, finalSource],
+          };
+          definitionsCacheRef.current.set(cacheKey, next);
+          return next;
+        });
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') return;
+        setDefinitionsData((prev) => {
+          if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+          const withoutGemini = prev.sources.filter((s) => s.id !== 'gemini');
+          return {
+            ...prev,
+            sources: [
+              ...withoutGemini,
+              {
+                id: 'gemini',
+                name: 'Google Gemini',
+                url: 'https://gemini.google.com/',
+                entries: [],
+                error: 'Could not load AI results. Please try again.',
+                isLoading: false,
+                keepLast: true,
+              },
+            ],
+          };
+        });
+      }
+    } else {
+      const thesCacheKey = `${targetMode}:${cacheKey}`;
+      setThesaurusData((prev) => {
+        if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+        const withoutGemini = prev.sources.filter((s) => s.id !== 'gemini');
+        return {
+          ...prev,
+          sources: [
+            ...withoutGemini,
+            {
+              id: 'gemini',
+              name: 'Google Gemini',
+              url: 'https://gemini.google.com/',
+              senses: [],
+              isLoading: true,
+              keepLast: true,
+            },
+          ],
+        };
+      });
+
+      try {
+        const res = await fetch(
+          `/api/thesaurus/gemini?q=${encodeURIComponent(clean)}&mode=${targetMode}`,
+          { signal: controller.signal }
+        );
+        if (!res.ok) throw new Error('Failed to load AI results');
+        const json = (await res.json()) as {
+          source: ThesaurusResponse['sources'][number] | null;
+        };
+        if (activeAiAbortRef.current !== controller) return;
+
+        const finalSource: ThesaurusResponse['sources'][number] = json.source
+          ? { ...json.source, isLoading: false, keepLast: true }
+          : {
+              id: 'gemini',
+              name: 'Google Gemini',
+              url: 'https://gemini.google.com/',
+              senses: [],
+              error: 'AI results are currently unavailable.',
+              isLoading: false,
+              keepLast: true,
+            };
+
+        setThesaurusData((prev) => {
+          if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+          const withoutGemini = prev.sources.filter((s) => s.id !== 'gemini');
+          const next: ThesaurusResponse = {
+            ...prev,
+            sources: [...withoutGemini, finalSource],
+          };
+          thesaurusCacheRef.current.set(thesCacheKey, next);
+          return next;
+        });
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') return;
+        setThesaurusData((prev) => {
+          if (!prev || prev.query.toLowerCase() !== cacheKey) return prev;
+          const withoutGemini = prev.sources.filter((s) => s.id !== 'gemini');
+          return {
+            ...prev,
+            sources: [
+              ...withoutGemini,
+              {
+                id: 'gemini',
+                name: 'Google Gemini',
+                url: 'https://gemini.google.com/',
+                senses: [],
+                error: 'Could not load AI results. Please try again.',
+                isLoading: false,
+                keepLast: true,
+              },
+            ],
+          };
+        });
+      }
+    }
+  }, []);
+
   const pushHistoryEntry = useCallback((entry: HistoryNavItem) => {
     setHistoryStack((prev) => {
       const currIdx = stateRef.current.historyIndex;
@@ -529,6 +698,7 @@ export default function App() {
       }
       const activeMode = overrideMode || stateRef.current.mode;
       suppressSuggestFetchRef.current = true;
+      setIsScreenCleared(false);
       setInputValue(clean);
       setEnteredWord(clean);
       setDisplayWord(clean);
@@ -558,6 +728,7 @@ export default function App() {
       const currentEntered =
         stateRef.current.enteredWord || stateRef.current.inputValue.trim();
 
+      setIsScreenCleared(false);
       setDisplayWord(clean);
       setIsSuggestOpen(false);
       setIsHistoryOpen(false);
@@ -577,6 +748,7 @@ export default function App() {
     const target = stateRef.current.enteredWord || stateRef.current.inputValue.trim();
     if (!target) return;
     const activeMode = stateRef.current.mode;
+    setIsScreenCleared(false);
     setDisplayWord(target);
     pushHistoryEntry({
       displayWord: target,
@@ -606,6 +778,7 @@ export default function App() {
 
       if (!targetDisplay) return;
 
+      setIsScreenCleared(false);
       if (inputEdited) {
         setEnteredWord(targetEntered);
         recordRecentEntry(targetEntered, newMode);
@@ -627,6 +800,7 @@ export default function App() {
       const stack = stateRef.current.historyStack;
       if (nextIndex < 0 || nextIndex >= stack.length) return;
       const target = stack[nextIndex];
+      setIsScreenCleared(false);
       setHistoryIndex(nextIndex);
       setMode(target.mode);
       setDisplayWord(target.displayWord);
@@ -668,11 +842,34 @@ export default function App() {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing) return;
 
-      // 1. Esc: Close About dialog if open; otherwise return focus to text box and clear its value
+      // 1. Esc: Close About dialog if open; if focused in empty text box with recent entries closed,
+      // clear results/default screen; otherwise return focus to text box and clear its value.
       if (e.key === 'Escape') {
         e.preventDefault();
         if (stateRef.current.isAboutOpen) {
           setIsAboutOpen(false);
+          return;
+        }
+        const inputEl = inputRef.current;
+        if (
+          inputEl &&
+          document.activeElement === inputEl &&
+          stateRef.current.inputValue.length === 0 &&
+          !stateRef.current.isHistoryOpen
+        ) {
+          activeFetchAbortRef.current?.abort();
+          activeAiAbortRef.current?.abort();
+          setIsLoading(false);
+          setError(null);
+          setDisplayWord('');
+          setEnteredWord('');
+          setThesaurusData(null);
+          setDefinitionsData(null);
+          setSuggestions([]);
+          setIsSuggestOpen(false);
+          setHighlightedSuggestIndex(-1);
+          setIsScreenCleared(true);
+          inputEl.focus();
           return;
         }
         setInputValue('');
@@ -680,7 +877,7 @@ export default function App() {
         setIsSuggestOpen(false);
         setHighlightedSuggestIndex(-1);
         setIsHistoryOpen(false);
-        inputRef.current?.focus();
+        inputEl?.focus();
         return;
       }
 
@@ -720,10 +917,29 @@ export default function App() {
         }
       }
 
-      // Ignore modified shortcuts (Ctrl+C, Ctrl+V, Cmd+R, etc.)
+      // 4. If focus is NOT in the text box and user presses Ctrl+V / Cmd+V,
+      // focus and select the text box so the native paste clears it and places cursor at end.
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === 'v'
+      ) {
+        const inputEl = inputRef.current;
+        if (inputEl && document.activeElement !== inputEl) {
+          setIsHistoryOpen(false);
+          setIsSuggestOpen(false);
+          setHighlightedSuggestIndex(-1);
+          inputEl.focus();
+          inputEl.select();
+        }
+        return;
+      }
+
+      // Ignore other modified shortcuts (Ctrl+C, Cmd+R, etc.)
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-      // 4. If focus is NOT in the text box and user types a character (or Backspace),
+      // 5. If focus is NOT in the text box and user types a character (or Backspace),
       // return focus to the end of the text box and let the text box handle it.
       const inputEl = inputRef.current;
       if (inputEl && document.activeElement !== inputEl) {
@@ -754,6 +970,24 @@ export default function App() {
       }
     };
 
+    const handleGlobalPaste = (e: ClipboardEvent) => {
+      if (stateRef.current.isAboutOpen) return;
+      const inputEl = inputRef.current;
+      if (!inputEl || document.activeElement === inputEl) return;
+
+      const raw = e.clipboardData?.getData('text/plain') ?? '';
+      const clean = raw.replace(/[\r\n]+/g, ' ').trim();
+      e.preventDefault();
+      setIsHistoryOpen(false);
+      setIsSuggestOpen(false);
+      setHighlightedSuggestIndex(-1);
+      setInputValue(clean);
+      requestAnimationFrame(() => {
+        inputEl.focus();
+        inputEl.setSelectionRange(clean.length, clean.length);
+      });
+    };
+
     const handleGlobalMouseUp = (e: MouseEvent) => {
       // Windows mouse side buttons (3 = Back, 4 = Forward)
       if (e.button === 3) {
@@ -766,9 +1000,11 @@ export default function App() {
     };
 
     window.addEventListener('keydown', handleGlobalKeyDown);
+    window.addEventListener('paste', handleGlobalPaste);
     window.addEventListener('mouseup', handleGlobalMouseUp);
     return () => {
       window.removeEventListener('keydown', handleGlobalKeyDown);
+      window.removeEventListener('paste', handleGlobalPaste);
       window.removeEventListener('mouseup', handleGlobalMouseUp);
     };
   }, [goBack, goForward, submitWord]);
@@ -828,7 +1064,7 @@ export default function App() {
 
       <main className="flex-1 w-full max-w-[760px] mx-auto px-3 sm:px-5 pt-2.5 flex flex-col">
         <div className="flex-1">
-          {!displayWord ? (
+          {!displayWord && isScreenCleared ? null : !displayWord ? (
             <div className="py-16 sm:py-24 flex flex-col items-center text-center space-y-6">
               <div className="space-y-1.5 max-w-sm">
                 <p className="text-[15px] font-medium text-[#26231F] dark:text-[#F1EAE0]">
@@ -887,6 +1123,7 @@ export default function App() {
               onWordClick={handleResultWordClick}
               onReturnToEntered={handleReturnToEntered}
               onSelectSuggestion={(sug) => submitWord(sug)}
+              onLoadAiResults={handleLoadAiResults}
             />
           ) : (
             <ThesaurusView
@@ -903,6 +1140,7 @@ export default function App() {
               onWordClick={handleResultWordClick}
               onReturnToEntered={handleReturnToEntered}
               onSelectSuggestion={(sug) => submitWord(sug)}
+              onLoadAiResults={handleLoadAiResults}
             />
           )}
         </div>

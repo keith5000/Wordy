@@ -81,6 +81,20 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
               </a>
             </dd>
           </div>
+          <div className="py-2 flex items-center justify-between gap-3">
+            <dt className="text-[#6E655B] dark:text-[#9E9487]">Codebase</dt>
+            <dd>
+              <a
+                href="https://github.com/keith5000/Wordy"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-[#783B25] dark:text-[#E3A48A] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70] rounded"
+              >
+                <span>GitHub</span>
+                <ExternalLink className="w-3 h-3 shrink-0" />
+              </a>
+            </dd>
+          </div>
           <div className="pt-2 flex items-center justify-between gap-3">
             <dt className="text-[#6E655B] dark:text-[#9E9487]">Built</dt>
             <dd className="font-mono text-[11px] tabular-nums text-[#5C5349] dark:text-[#D6CDC0]">

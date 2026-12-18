@@ -23,6 +23,8 @@ export interface ThesaurusSourceResult {
   senses: ThesaurusSense[];
   error?: string;
   isLoading?: boolean;
+  keepLast?: boolean;
+  prompt?: string;
 }
 
 export interface ThesaurusResponse {
@@ -50,10 +52,13 @@ export interface DefinitionSourceResult {
   name: string;
   url: string;
   resolvedWord?: string;
+  wordForms?: string[];
   entries: DefinitionEntry[];
   extraExamples?: string[];
   error?: string;
   isLoading?: boolean;
+  keepLast?: boolean;
+  prompt?: string;
 }
 
 export interface DefinitionsResponse {
@@ -64,6 +69,7 @@ export interface DefinitionsResponse {
   examplesSection?: {
     sourceName: string;
     examples: string[];
+    prompt?: string;
   };
   isExamplesLoading?: boolean;
   suggestions: string[];

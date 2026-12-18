@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Copy, ExternalLink, RotateCcw, Volume2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Copy, ExternalLink, RotateCcw, Sparkles, Volume2 } from 'lucide-react';
 import type { DefinitionsResponse } from '../types';
 
 interface DefinitionsViewProps {
@@ -15,10 +15,48 @@ interface DefinitionsViewProps {
   onWordClick: (word: string) => void;
   onReturnToEntered: () => void;
   onSelectSuggestion: (word: string) => void;
+  onLoadAiResults?: () => void;
 }
 
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildTermPattern(term: string): string {
+  const escaped = escapeRegExp(term);
+  if (!/^[a-z]+$/i.test(term)) {
+    return `${escaped}(?:['’]s|s)?`;
+  }
+
+  const lower = term.toLowerCase();
+  if (lower.length < 3) {
+    return `${escaped}(?:['’]s)?`;
+  }
+  if (lower.length === 3) {
+    return `${escaped}(?:['’]s|s|es)?`;
+  }
+
+  const variants = [`${escaped}(?:['’]s|s|es|ed|ing|er|est)?`];
+
+  // Silent-e drop: e.g. make -> making, create -> created/creating, wide -> wider/widest
+  if (lower.endsWith('e') && !/(?:ee|oe|ye)$/.test(lower)) {
+    const stem = escapeRegExp(term.slice(0, -1));
+    variants.push(`${stem}(?:es|ed|ing|er|est)`);
+  }
+
+  // Consonant + y -> ies / ied / ier / iest: e.g. try -> tried, happy -> happier
+  if (/[^aeiou]y$/.test(lower)) {
+    const stem = escapeRegExp(term.slice(0, -1));
+    variants.push(`${stem}(?:ies|ied|ier|iest)`);
+  }
+
+  // Final CVC doubling: e.g. stop -> stopped/stopping, big -> bigger/biggest
+  if (/[^aeiou][aeiou][bcdfghjklmnpqrstvz]$/.test(lower)) {
+    const doubled = escapeRegExp(term.slice(-1));
+    variants.push(`${escaped}${doubled}(?:ed|ing|er|est)`);
+  }
+
+  return variants.length === 1 ? variants[0] : `(?:${variants.join('|')})`;
 }
 
 function renderBoldTerm(text: string, terms: string[]): React.ReactNode {
@@ -28,14 +66,7 @@ function renderBoldTerm(text: string, terms: string[]): React.ReactNode {
 
   if (uniqueTerms.length === 0) return text;
 
-  const patterns = uniqueTerms.map((term) => {
-    const escaped = escapeRegExp(term);
-    if (term.length >= 4 && !term.toLowerCase().endsWith('s')) {
-      return `${escaped}(?:'s|s)?`;
-    }
-    return `${escaped}(?:'s)?`;
-  });
-
+  const patterns = uniqueTerms.map(buildTermPattern);
   const regex = new RegExp(`(\\b(?:${patterns.join('|')})\\b)`, 'gi');
   const parts = text.split(regex);
   if (parts.length === 1) return text;
@@ -64,6 +95,7 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
   onWordClick,
   onReturnToEntered,
   onSelectSuggestion,
+  onLoadAiResults,
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [copiedWord, setCopiedWord] = useState<string | null>(null);
@@ -115,10 +147,18 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
   const hasAnyEntries = data.sources.some((s) => s.entries.length > 0);
 
   const sortedSources = [...data.sources].sort((a, b) => {
-    const aEmpty = !a.isLoading && a.entries.length === 0 ? 1 : 0;
-    const bEmpty = !b.isLoading && b.entries.length === 0 ? 1 : 0;
-    return aEmpty - bEmpty;
+    const aOrder = a.keepLast ? 2 : !a.isLoading && a.entries.length === 0 ? 1 : 0;
+    const bOrder = b.keepLast ? 2 : !b.isLoading && b.entries.length === 0 ? 1 : 0;
+    return aOrder - bOrder;
   });
+
+  const hasGeminiSource = data.sources.some((s) => s.id === 'gemini');
+  const showAiResultsButton =
+    !hasPendingSources && hasAnyEntries && !hasGeminiSource && Boolean(onLoadAiResults);
+
+  const allWordForms = Array.from(
+    new Set(data.sources.flatMap((s) => s.wordForms || []))
+  );
 
   const similarTerms: string[] = [];
   const seenSimilar = new Set<string>([displayWord.trim().toLowerCase()]);
@@ -135,7 +175,7 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
   return (
     <div className="space-y-4 pb-6">
       {/* Results Navigation + Headword + Phonetic + Audio */}
-      <div className="space-y-0.5">
+      <div>
         <div className="flex items-center gap-1.5 flex-wrap -ml-1">
           <div className="flex items-center gap-0.5">
             <button
@@ -173,7 +213,11 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
           )}
         </div>
 
-        <div className="flex flex-wrap items-baseline justify-between gap-2.5">
+        <div
+          className={`flex flex-wrap items-baseline justify-between gap-2.5 ${
+            isDrilledDown ? 'mt-[1px]' : '-mt-[3px]'
+          }`}
+        >
           <div className="flex items-baseline gap-2.5 flex-wrap min-w-0">
             <h1 className="font-serif text-3xl sm:text-[32px] font-semibold tracking-tight text-[#26231F] dark:text-[#F1EAE0] leading-tight break-words">
               {displayWord}
@@ -286,7 +330,10 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
                     Loading…
                   </span>
                 ) : (
-                  <span className="text-xs font-mono text-[#6E655B] dark:text-[#9E9487] tabular-nums">
+                  <span
+                    title={source.prompt ? `Prompt: ${source.prompt}` : undefined}
+                    className="text-xs font-mono text-[#6E655B] dark:text-[#9E9487] tabular-nums"
+                  >
                     {source.entries.length} {source.entries.length === 1 ? 'entry' : 'entries'}
                   </span>
                 )}
@@ -363,9 +410,11 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
                                     &ldquo;
                                     {renderBoldTerm(
                                       ex,
-                                      source.resolvedWord
-                                        ? [displayWord, source.resolvedWord]
-                                        : [displayWord]
+                                      [
+                                        displayWord,
+                                        ...(source.resolvedWord ? [source.resolvedWord] : []),
+                                        ...allWordForms,
+                                      ]
                                     )}
                                     &rdquo;
                                   </p>
@@ -411,9 +460,11 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
                           &ldquo;
                           {renderBoldTerm(
                             ex,
-                            source.resolvedWord
-                              ? [displayWord, source.resolvedWord]
-                              : [displayWord]
+                            [
+                              displayWord,
+                              ...(source.resolvedWord ? [source.resolvedWord] : []),
+                              ...allWordForms,
+                            ]
                           )}
                           &rdquo;
                         </li>
@@ -438,7 +489,10 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
             <h2 className="text-[15px] font-semibold tracking-tight text-[#783B25] dark:text-[#E3A48A]">
               Examples
             </h2>
-            <span className="text-xs font-mono text-[#6E655B] dark:text-[#9E9487]">
+            <span
+              title={data.examplesSection?.prompt ? `Prompt: ${data.examplesSection.prompt}` : undefined}
+              className="text-xs font-mono text-[#6E655B] dark:text-[#9E9487]"
+            >
               {data.examplesSection?.sourceName || 'Google Gemini'}
             </span>
           </div>
@@ -460,7 +514,7 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
                       {idx + 1}.
                     </span>
                     <p>
-                      &ldquo;{renderBoldTerm(ex, [displayWord])}&rdquo;
+                      &ldquo;{renderBoldTerm(ex, [displayWord, ...allWordForms])}&rdquo;
                     </p>
                   </li>
                 ))}
@@ -468,6 +522,19 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
             )
           )}
         </section>
+      )}
+
+      {showAiResultsButton && (
+        <div className="pt-4 border-t border-[#EAE5DC] dark:border-[#2E2822]">
+          <button
+            type="button"
+            onClick={onLoadAiResults}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-[#221D18] border border-[#DDD6CA] dark:border-[#3D352B] text-[#5C5349] dark:text-[#D6CDC0] hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>AI results</span>
+          </button>
+        </div>
       )}
     </div>
   );

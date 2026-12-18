@@ -174,10 +174,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                   }
                 }}
                 onFocus={() => {
-                  if (suggestions.length > 0 && inputValue.trim()) {
-                    onSetHistoryOpen(false);
-                    onSetSuggestOpen(true);
-                  }
+                  onSetHistoryOpen(false);
                 }}
                 onKeyDown={handleInputKeyDown}
                 onCompositionStart={() => setIsComposing(true)}
