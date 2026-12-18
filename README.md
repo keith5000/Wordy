@@ -1,6 +1,6 @@
 # Wordy
 
-A compact desktop writing companion for fast side-by-side lookups of **synonyms**, **antonyms**, and **definitions** with usage examples. Designed to sit comfortably in a narrow window next to your word processor and install as a standalone app on Windows.
+Wordy is a desktop writing companion for fast lookups of **synonyms**, **antonyms**, and **definitions**, designed to sit comfortably alongside your word processor. Run it in a web browser or as a standalone desktop app.
 
 ## Features
 
@@ -71,8 +71,11 @@ npm run build
 NODE_ENV=production npm start
 ```
 
-## Installing on Windows Desktop
+## How to Install
 
-1. Open the app in **Google Chrome** or **Microsoft Edge**.
+1. In **Google Chrome** or **Microsoft Edge**, go to [wordy-app.ai.studio](https://wordy-app.ai.studio)
 2. Click the **Install** icon on the right side of the address bar (or open the browser menu and select **Cast, save, and share → Install page as app**).
-3. Once installed, you can pin Wordy to your Windows taskbar and snap it beside your writing app.
+3. Once installed, you can pin Wordy to your taskbar and snap it beside your writing app.
+
+
+
