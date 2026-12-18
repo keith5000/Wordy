@@ -190,6 +190,24 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
     0
   );
 
+  const sortedSources = [...data.sources].sort((a, b) => {
+    const aEmpty = !a.isLoading && countSourceWords(a, mode) === 0 ? 1 : 0;
+    const bEmpty = !b.isLoading && countSourceWords(b, mode) === 0 ? 1 : 0;
+    return aEmpty - bEmpty;
+  });
+
+  const similarTerms: string[] = [];
+  const seenSimilar = new Set<string>([displayWord.trim().toLowerCase()]);
+  for (const source of sortedSources) {
+    if (source.isLoading || countSourceWords(source, mode) === 0) continue;
+    const resolved = source.resolvedWord?.trim();
+    if (!resolved) continue;
+    const key = resolved.toLowerCase();
+    if (seenSimilar.has(key)) continue;
+    seenSimilar.add(key);
+    similarTerms.push(resolved);
+  }
+
   return (
     <div className="space-y-4 pb-6">
       {/* Results Navigation + Active Headword Header */}
@@ -262,6 +280,26 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
             </button>
           </div>
         </div>
+
+        {similarTerms.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <span className="text-xs font-medium text-[#6E655B] dark:text-[#9E9487]">
+              Try:
+            </span>
+            {similarTerms.map((term) => (
+              <button
+                key={term}
+                type="button"
+                onClick={() => onWordClick(term)}
+                className={`px-2 py-0.5 rounded-lg text-[13px] leading-snug transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70] ${tokenButtonClass(
+                  'strong'
+                )}`}
+              >
+                {term}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Empty / Suggestions State */}
@@ -296,7 +334,7 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
       )}
 
       {/* Separated Source Sections */}
-      {data.sources.map((source) => {
+      {sortedSources.map((source) => {
         const sensesWithTokens = source.senses.filter(
           (sense) => getTokensForMode(sense, mode).length > 0
         );

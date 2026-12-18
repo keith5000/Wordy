@@ -114,6 +114,24 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
   const hasPendingSources = isLoading || data.sources.some((s) => s.isLoading);
   const hasAnyEntries = data.sources.some((s) => s.entries.length > 0);
 
+  const sortedSources = [...data.sources].sort((a, b) => {
+    const aEmpty = !a.isLoading && a.entries.length === 0 ? 1 : 0;
+    const bEmpty = !b.isLoading && b.entries.length === 0 ? 1 : 0;
+    return aEmpty - bEmpty;
+  });
+
+  const similarTerms: string[] = [];
+  const seenSimilar = new Set<string>([displayWord.trim().toLowerCase()]);
+  for (const source of sortedSources) {
+    if (source.isLoading || source.entries.length === 0) continue;
+    const resolved = source.resolvedWord?.trim();
+    if (!resolved) continue;
+    const key = resolved.toLowerCase();
+    if (seenSimilar.has(key)) continue;
+    seenSimilar.add(key);
+    similarTerms.push(resolved);
+  }
+
   return (
     <div className="space-y-4 pb-6">
       {/* Results Navigation + Headword + Phonetic + Audio */}
@@ -199,6 +217,24 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
             </button>
           </div>
         </div>
+
+        {similarTerms.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <span className="text-xs font-medium text-[#6E655B] dark:text-[#9E9487]">
+              Try:
+            </span>
+            {similarTerms.map((term) => (
+              <button
+                key={term}
+                type="button"
+                onClick={() => onWordClick(term)}
+                className="px-2 py-0.5 rounded-lg text-[13px] leading-snug bg-[#F2EFE9]/90 dark:bg-[#2A241E] border border-transparent text-[#26231F] dark:text-[#EAE1D5] font-medium hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+              >
+                {term}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {!hasPendingSources && !hasAnyEntries && (
@@ -231,7 +267,7 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
         </div>
       )}
 
-      {data.sources.map((source) => {
+      {sortedSources.map((source) => {
         if (source.id === 'free_dictionary' && source.entries.length === 0) return null;
 
         return (

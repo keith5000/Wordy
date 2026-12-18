@@ -17,6 +17,8 @@ import type {
 const RECENT_STORAGE_KEY = 'wordy_recent_entries_v1';
 const THEME_STORAGE_KEY = 'wordy_theme_v1';
 const MAX_RECENT_ITEMS = 40;
+// Minimum unfocused duration before regaining focus auto-selects the search box
+const REFOCUS_SELECT_THRESHOLD_MS = 2 * 60 * 1000;
 
 function loadInitialDarkMode(): boolean {
   try {
@@ -76,6 +78,7 @@ export default function App() {
   const definitionsCacheRef = useRef<Map<string, DefinitionsResponse>>(new Map());
   const activeFetchAbortRef = useRef<AbortController | null>(null);
   const suppressSuggestFetchRef = useRef(false);
+  const lastBlurAtRef = useRef<number | null>(null);
 
   // Refs for global keyboard handler to always access latest state synchronously
   const stateRef = useRef({
@@ -106,6 +109,47 @@ export default function App() {
   // Focus text box on startup
   useEffect(() => {
     inputRef.current?.focus();
+  }, []);
+
+  // Auto-focus and select text box when app regains focus after >= REFOCUS_SELECT_THRESHOLD_MS
+  useEffect(() => {
+    const markUnfocused = () => {
+      if (lastBlurAtRef.current === null) {
+        lastBlurAtRef.current = Date.now();
+      }
+    };
+
+    const handleRegainFocus = () => {
+      const blurredAt = lastBlurAtRef.current;
+      lastBlurAtRef.current = null;
+      if (blurredAt === null) return;
+      if (Date.now() - blurredAt < REFOCUS_SELECT_THRESHOLD_MS) return;
+      if (stateRef.current.isAboutOpen) return;
+
+      requestAnimationFrame(() => {
+        const inputEl = inputRef.current;
+        if (!inputEl) return;
+        inputEl.focus();
+        inputEl.select();
+      });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        markUnfocused();
+      } else if (document.hasFocus()) {
+        handleRegainFocus();
+      }
+    };
+
+    window.addEventListener('blur', markUnfocused);
+    window.addEventListener('focus', handleRegainFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('blur', markUnfocused);
+      window.removeEventListener('focus', handleRegainFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, []);
 
   // Persist recent history
