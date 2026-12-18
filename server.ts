@@ -840,15 +840,23 @@ async function runWithTimeout<T>(
   }
 }
 
+function buildGeminiThesaurusPrompt(query: string, mode: 'synonyms' | 'antonyms'): string {
+  return mode === 'synonyms' ? `synonyms for ${query}` : `antonyms for ${query}`;
+}
+
+function buildGeminiDefinitionPrompt(query: string): string {
+  return `definition of ${query}`;
+}
+
 async function fetchGeminiThesaurus(
   query: string,
   mode: 'synonyms' | 'antonyms'
-): Promise<{ source: ThesaurusSourceResult | null; error?: string }> {
+): Promise<{ source: ThesaurusSourceResult | null; error?: string; prompt: string }> {
+  const prompt = buildGeminiThesaurusPrompt(query, mode);
   if (!ai) {
-    return { source: null, error: 'GEMINI_API_KEY is not configured on the server.' };
+    return { source: null, error: 'GEMINI_API_KEY is not configured on the server.', prompt };
   }
   try {
-    const prompt = mode === 'synonyms' ? `synonyms for ${query}` : `antonyms for ${query}`;
     const interaction = await runWithTimeout(
       ai.interactions.create({
         model: 'gemini-3.5-flash-lite',
@@ -889,7 +897,7 @@ async function fetchGeminiThesaurus(
 
     const raw = interaction.output_text?.trim();
     if (!raw) {
-      return { source: null, error: 'Google Gemini returned an empty response.' };
+      return { source: null, error: 'Google Gemini returned an empty response.', prompt };
     }
     const parsed = JSON.parse(raw) as {
       senses?: Array<{ partOfSpeech?: string; meaning?: string; words?: string[] }>;
@@ -916,7 +924,7 @@ async function fetchGeminiThesaurus(
       .filter((s) => (mode === 'synonyms' ? s.synonyms.length > 0 : s.antonyms.length > 0));
 
     if (senses.length === 0) {
-      return { source: null, error: `Google Gemini found no ${mode} for "${query}".` };
+      return { source: null, error: `Google Gemini found no ${mode} for "${query}".`, prompt };
     }
 
     return {
@@ -928,21 +936,22 @@ async function fetchGeminiThesaurus(
         senses,
         prompt,
       },
+      prompt,
     };
   } catch (err) {
     console.error('Gemini thesaurus fallback failed:', err);
-    return { source: null, error: formatGeminiError(err) };
+    return { source: null, error: formatGeminiError(err), prompt };
   }
 }
 
 async function fetchGeminiDefinition(
   query: string
-): Promise<{ source: DefinitionSourceResult | null; error?: string }> {
+): Promise<{ source: DefinitionSourceResult | null; error?: string; prompt: string }> {
+  const prompt = buildGeminiDefinitionPrompt(query);
   if (!ai) {
-    return { source: null, error: 'GEMINI_API_KEY is not configured on the server.' };
+    return { source: null, error: 'GEMINI_API_KEY is not configured on the server.', prompt };
   }
   try {
-    const prompt = `definition of ${query}`;
     const interaction = await runWithTimeout(
       ai.interactions.create({
         model: 'gemini-3.5-flash-lite',
@@ -992,7 +1001,7 @@ async function fetchGeminiDefinition(
 
     const raw = interaction.output_text?.trim();
     if (!raw) {
-      return { source: null, error: 'Google Gemini returned an empty response.' };
+      return { source: null, error: 'Google Gemini returned an empty response.', prompt };
     }
     const parsed = JSON.parse(raw) as {
       entries?: Array<{
@@ -1015,7 +1024,7 @@ async function fetchGeminiDefinition(
       .filter((e) => e.senses.length > 0);
 
     if (entries.length === 0) {
-      return { source: null, error: `Google Gemini found no definitions for "${query}".` };
+      return { source: null, error: `Google Gemini found no definitions for "${query}".`, prompt };
     }
 
     return {
@@ -1027,10 +1036,11 @@ async function fetchGeminiDefinition(
         entries,
         prompt,
       },
+      prompt,
     };
   } catch (err) {
     console.error('Gemini definition fallback failed:', err);
-    return { source: null, error: formatGeminiError(err) };
+    return { source: null, error: formatGeminiError(err), prompt };
   }
 }
 
@@ -1472,10 +1482,11 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
           name: 'Google Gemini',
           url: 'https://gemini.google.com/',
           placement: 'first',
+          prompt: buildGeminiThesaurusPrompt(q, mode),
         });
       }
 
-      const geminiPromise = fetchGeminiThesaurus(q, mode).then(({ source: geminiResult, error: geminiError }) => {
+      const geminiPromise = fetchGeminiThesaurus(q, mode).then(({ source: geminiResult, error: geminiError, prompt }) => {
         if (geminiResult) {
           sources.unshift(geminiResult);
           emit({ type: 'source', source: geminiResult, placement: 'first' });
@@ -1486,6 +1497,7 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
             url: 'https://gemini.google.com/',
             senses: [],
             error: geminiError || 'Could not load Google Gemini results.',
+            prompt,
           };
           sources.unshift(errSource);
           emit({ type: 'source', source: errSource, placement: 'first' });
@@ -1716,8 +1728,9 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
         name: 'Google Gemini',
         url: 'https://gemini.google.com/',
         placement: 'first',
+        prompt: buildGeminiDefinitionPrompt(q),
       });
-      const { source: geminiDef, error: geminiError } = await fetchGeminiDefinition(q);
+      const { source: geminiDef, error: geminiError, prompt } = await fetchGeminiDefinition(q);
       if (geminiDef) {
         sources.unshift(geminiDef);
         emit({ type: 'source', source: geminiDef, placement: 'first' });
@@ -1728,6 +1741,7 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
           url: 'https://gemini.google.com/',
           entries: [],
           error: geminiError || 'Could not load Google Gemini results.',
+          prompt,
         };
         sources.unshift(errSource);
         emit({ type: 'source', source: errSource, placement: 'first' });
@@ -1843,8 +1857,8 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
       return;
     }
 
-    const { source, error } = await fetchGeminiThesaurus(q, mode);
-    res.json({ source, error });
+    const { source, error, prompt } = await fetchGeminiThesaurus(q, mode);
+    res.json({ source, error, prompt });
   });
 
   app.get('/api/definitions/gemini', async (req, res) => {
@@ -1854,8 +1868,8 @@ function countDefinitionExamples(sources: DefinitionSourceResult[]): number {
       return;
     }
 
-    const { source, error } = await fetchGeminiDefinition(q);
-    res.json({ source, error });
+    const { source, error, prompt } = await fetchGeminiDefinition(q);
+    res.json({ source, error, prompt });
   });
 
   app.get('/favicon.ico', (_req, res, next) => {

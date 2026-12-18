@@ -79,7 +79,7 @@ export interface DefinitionsResponse {
 
 export type ThesaurusStreamEvent =
   | { type: 'snapshot'; data: ThesaurusResponse }
-  | { type: 'pending'; id: ThesaurusSourceResult['id']; name: string; url: string; placement?: 'first' | 'end' }
+  | { type: 'pending'; id: ThesaurusSourceResult['id']; name: string; url: string; placement?: 'first' | 'end'; prompt?: string }
   | { type: 'remove_pending'; id: ThesaurusSourceResult['id'] }
   | { type: 'source'; source: ThesaurusSourceResult; placement?: 'first' | 'end' }
   | { type: 'suggestions'; suggestions: string[] }
@@ -87,7 +87,7 @@ export type ThesaurusStreamEvent =
 
 export type DefinitionsStreamEvent =
   | { type: 'snapshot'; data: DefinitionsResponse }
-  | { type: 'pending'; id: DefinitionSourceResult['id']; name: string; url: string; placement?: 'first' | 'end' }
+  | { type: 'pending'; id: DefinitionSourceResult['id']; name: string; url: string; placement?: 'first' | 'end'; prompt?: string }
   | { type: 'remove_pending'; id: DefinitionSourceResult['id'] }
   | {
       type: 'source';

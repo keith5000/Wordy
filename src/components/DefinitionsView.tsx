@@ -146,6 +146,8 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
     displayWord.toLowerCase() !== enteredWord.trim().toLowerCase();
 
   const hasPendingSources = isLoading || data.sources.some((s) => s.isLoading);
+  const hasPendingInitialSources =
+    isLoading || data.sources.some((s) => s.isLoading && !s.explicitlyLoaded);
   const hasAnyEntries = data.sources.some((s) => s.entries.length > 0);
 
   const sortedSources = [...data.sources].sort((a, b) => {
@@ -166,14 +168,17 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
 
   const hasFreeDictSource = data.sources.some((s) => s.id === 'free_dictionary');
   const showMoreButton =
-    !hasPendingSources &&
+    !hasPendingInitialSources &&
     hasAnyEntries &&
     !hasFreeDictSource &&
     Boolean(onLoadMoreSources);
 
   const hasGeminiSource = data.sources.some((s) => s.id === 'gemini');
   const showAiResultsButton =
-    !hasPendingSources && hasAnyEntries && !hasGeminiSource && Boolean(onLoadAiResults);
+    !hasPendingInitialSources &&
+    hasAnyEntries &&
+    !hasGeminiSource &&
+    Boolean(onLoadAiResults);
 
   const allWordForms = Array.from(
     new Set(data.sources.flatMap((s) => s.wordForms || []))
@@ -263,19 +268,14 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
             <button
               type="button"
               onClick={() => handleCopy(displayWord)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-[#5C5349] dark:text-[#D6CDC0] bg-white dark:bg-[#221D18] border border-[#EAE5DC] dark:border-[#332C24] hover:text-[#26231F] dark:hover:text-[#F1EAE0] hover:border-[#DDD6CA] dark:hover:border-[#42392F] transition-colors whitespace-nowrap"
-              title="Copy word"
+              className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-[#5C5349] dark:text-[#D6CDC0] bg-white dark:bg-[#221D18] border border-[#EAE5DC] dark:border-[#332C24] hover:text-[#26231F] dark:hover:text-[#F1EAE0] hover:border-[#DDD6CA] dark:hover:border-[#42392F] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+              aria-label={copiedWord === displayWord ? 'Copied' : 'Copy word'}
+              title={copiedWord === displayWord ? 'Copied' : 'Copy word'}
             >
               {copiedWord === displayWord ? (
-                <>
-                  <Check className="w-3 h-3 text-[#3F624D] dark:text-[#7FB092]" />
-                  <span className="text-[#3F624D] dark:text-[#7FB092]">Copied</span>
-                </>
+                <Check className="w-3.5 h-3.5 text-[#3F624D] dark:text-[#7FB092]" />
               ) : (
-                <>
-                  <Copy className="w-3 h-3" />
-                  <span>Copy</span>
-                </>
+                <Copy className="w-3.5 h-3.5" />
               )}
             </button>
           </div>
@@ -346,42 +346,53 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
             aria-label={source.name}
             className="pt-3.5 border-t border-[#EAE5DC] dark:border-[#2E2822] space-y-2.5"
           >
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-baseline gap-2 flex-wrap">
-                <h2 className="text-[15px] font-semibold tracking-tight text-[#783B25] dark:text-[#E3A48A]">
-                  {source.name}
-                </h2>
-                {source.isLoading ? (
-                  <span className="text-xs text-[#6E655B] dark:text-[#9E9487]">
-                    Loading…
-                  </span>
-                ) : (
-                  <span
-                    title={source.prompt ? `Prompt: ${source.prompt}` : undefined}
-                    className="text-xs font-mono text-[#6E655B] dark:text-[#9E9487] tabular-nums"
-                  >
-                    {source.entries.length} {source.entries.length === 1 ? 'entry' : 'entries'}
-                  </span>
-                )}
-                {source.resolvedWord &&
-                  source.resolvedWord.toLowerCase() !== displayWord.toLowerCase() && (
-                    <span className="text-xs text-[#6E655B] dark:text-[#9E9487]">
-                      · matched &ldquo;{source.resolvedWord}&rdquo;
-                    </span>
+            {(() => {
+              const resolvedPrompt =
+                source.prompt ||
+                (source.id === 'gemini' ? `definition of ${displayWord}` : undefined);
+              const promptTooltip = resolvedPrompt ? `Prompt: ${resolvedPrompt}` : undefined;
+              return (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-baseline gap-2 flex-wrap">
+                    <h2 className="text-[15px] font-semibold tracking-tight text-[#783B25] dark:text-[#E3A48A]">
+                      {source.name}
+                    </h2>
+                    {source.isLoading ? (
+                      <span
+                        title={promptTooltip}
+                        className="text-xs text-[#6E655B] dark:text-[#9E9487]"
+                      >
+                        Loading…
+                      </span>
+                    ) : (
+                      <span
+                        title={promptTooltip}
+                        className="text-xs font-mono text-[#6E655B] dark:text-[#9E9487] tabular-nums"
+                      >
+                        {source.entries.length} {source.entries.length === 1 ? 'entry' : 'entries'}
+                      </span>
+                    )}
+                    {source.resolvedWord &&
+                      source.resolvedWord.toLowerCase() !== displayWord.toLowerCase() && (
+                        <span className="text-xs text-[#6E655B] dark:text-[#9E9487]">
+                          · matched &ldquo;{source.resolvedWord}&rdquo;
+                        </span>
+                      )}
+                  </div>
+                  {source.id !== 'gemini' && (
+                    <a
+                      href={source.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={`Open on ${source.name}`}
+                      className="inline-flex items-center gap-1 text-xs text-[#6E655B] dark:text-[#9E9487] hover:text-[#26231F] dark:hover:text-[#F1EAE0] transition-colors"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
                   )}
-              </div>
-              {source.id !== 'gemini' && (
-                <a
-                  href={source.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={`Open on ${source.name}`}
-                  className="inline-flex items-center gap-1 text-xs text-[#6E655B] dark:text-[#9E9487] hover:text-[#26231F] dark:hover:text-[#F1EAE0] transition-colors"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              )}
-            </div>
+                </div>
+              );
+            })()}
 
             {source.isLoading ? (
               <div className="space-y-1.5 animate-pulse py-0.5" aria-busy="true">
@@ -584,7 +595,7 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-[#221D18] border border-[#DDD6CA] dark:border-[#3D352B] text-[#5C5349] dark:text-[#D6CDC0] hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>AI results</span>
+              <span>AI</span>
             </button>
           )}
         </div>

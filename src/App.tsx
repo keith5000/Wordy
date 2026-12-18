@@ -317,6 +317,7 @@ export default function App() {
                 url: ev.url,
                 entries: [],
                 isLoading: true,
+                ...(ev.prompt ? { prompt: ev.prompt } : {}),
               };
               const without = currentDef.sources.filter((s) => s.id !== ev.id);
               currentDef = {
@@ -435,6 +436,7 @@ export default function App() {
                 url: ev.url,
                 senses: [],
                 isLoading: true,
+                ...(ev.prompt ? { prompt: ev.prompt } : {}),
               };
               const without = currentThes.sources.filter((s) => s.id !== ev.id);
               currentThes = {
@@ -504,6 +506,7 @@ export default function App() {
     const cacheKey = clean.toLowerCase();
 
     if (targetMode === 'definitions') {
+      const defaultPrompt = `definition of ${clean}`;
       let existingKeepLast = true;
       let existingExplicit = true;
       setDefinitionsData((prev) => {
@@ -519,6 +522,7 @@ export default function App() {
           isLoading: true,
           keepLast: existingKeepLast,
           explicitlyLoaded: existingExplicit,
+          prompt: existingGemini?.prompt || defaultPrompt,
         };
         const nextSources = existingGemini
           ? prev.sources.map((s) => (s.id === 'gemini' ? loadingSource : s))
@@ -537,12 +541,14 @@ export default function App() {
         const json = (await res.json().catch(() => null)) as {
           source?: DefinitionsResponse['sources'][number] | null;
           error?: string;
+          prompt?: string;
         } | null;
         if (!res.ok) {
           throw new Error(json?.error || `Gemini request failed (HTTP ${res.status}).`);
         }
         if (activeAiAbortRef.current !== controller) return;
 
+        const resolvedPrompt = json?.prompt || json?.source?.prompt || defaultPrompt;
         const errorReason = json?.error || json?.source?.error;
         const finalSource: DefinitionsResponse['sources'][number] = json?.source
           ? {
@@ -550,6 +556,7 @@ export default function App() {
               isLoading: false,
               keepLast: existingKeepLast,
               explicitlyLoaded: existingExplicit,
+              prompt: resolvedPrompt,
             }
           : {
               id: 'gemini',
@@ -560,6 +567,7 @@ export default function App() {
               isLoading: false,
               keepLast: existingKeepLast,
               explicitlyLoaded: existingExplicit,
+              prompt: resolvedPrompt,
             };
 
         setDefinitionsData((prev) => {
@@ -593,6 +601,7 @@ export default function App() {
             isLoading: false,
             keepLast: existingKeepLast,
             explicitlyLoaded: existingExplicit,
+            prompt: defaultPrompt,
           };
           const exists = prev.sources.some((s) => s.id === 'gemini');
           return {
@@ -605,6 +614,7 @@ export default function App() {
       }
     } else {
       const thesCacheKey = `${targetMode}:${cacheKey}`;
+      const defaultPrompt = `${targetMode} for ${clean}`;
       let existingKeepLast = true;
       let existingExplicit = true;
       setThesaurusData((prev) => {
@@ -620,6 +630,7 @@ export default function App() {
           isLoading: true,
           keepLast: existingKeepLast,
           explicitlyLoaded: existingExplicit,
+          prompt: existingGemini?.prompt || defaultPrompt,
         };
         const nextSources = existingGemini
           ? prev.sources.map((s) => (s.id === 'gemini' ? loadingSource : s))
@@ -638,12 +649,14 @@ export default function App() {
         const json = (await res.json().catch(() => null)) as {
           source?: ThesaurusResponse['sources'][number] | null;
           error?: string;
+          prompt?: string;
         } | null;
         if (!res.ok) {
           throw new Error(json?.error || `Gemini request failed (HTTP ${res.status}).`);
         }
         if (activeAiAbortRef.current !== controller) return;
 
+        const resolvedPrompt = json?.prompt || json?.source?.prompt || defaultPrompt;
         const errorReason = json?.error || json?.source?.error;
         const finalSource: ThesaurusResponse['sources'][number] = json?.source
           ? {
@@ -651,6 +664,7 @@ export default function App() {
               isLoading: false,
               keepLast: existingKeepLast,
               explicitlyLoaded: existingExplicit,
+              prompt: resolvedPrompt,
             }
           : {
               id: 'gemini',
@@ -661,6 +675,7 @@ export default function App() {
               isLoading: false,
               keepLast: existingKeepLast,
               explicitlyLoaded: existingExplicit,
+              prompt: resolvedPrompt,
             };
 
         setThesaurusData((prev) => {
@@ -694,6 +709,7 @@ export default function App() {
             isLoading: false,
             keepLast: existingKeepLast,
             explicitlyLoaded: existingExplicit,
+            prompt: defaultPrompt,
           };
           const exists = prev.sources.some((s) => s.id === 'gemini');
           return {
