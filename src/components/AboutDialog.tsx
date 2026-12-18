@@ -1,0 +1,94 @@
+import React from 'react';
+import { ExternalLink, X } from 'lucide-react';
+
+interface AboutDialogProps {
+  isOpen: boolean;
+  onClose: () => void;
+  buildTimestamp: string;
+}
+
+function formatBuildTimestamp(iso: string): string {
+  try {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return iso;
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(date);
+  } catch {
+    return iso;
+  }
+}
+
+export const AboutDialog: React.FC<AboutDialogProps> = ({
+  isOpen,
+  onClose,
+  buildTimestamp,
+}) => {
+  if (!isOpen) return null;
+
+  const formattedBuild = formatBuildTimestamp(buildTimestamp);
+
+  return (
+    <div
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-50 bg-[#26231F]/20 dark:bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="about-dialog-title"
+        className="w-full max-w-xs bg-white dark:bg-[#221D18] border border-[#EAE5DC] dark:border-[#332C24] rounded-2xl shadow-lg p-5 space-y-4"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <h2
+            id="about-dialog-title"
+            className="font-serif text-xl font-semibold tracking-tight text-[#26231F] dark:text-[#F1EAE0]"
+          >
+            Wordy
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close about dialog"
+            title="Close"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-[#6E655B] dark:text-[#9E9487] hover:text-[#26231F] dark:hover:text-[#F1EAE0] hover:bg-[#F2EFE9] dark:hover:bg-[#2E2822] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <dl className="divide-y divide-[#F2EFE9] dark:divide-[#2E2822] text-xs">
+          <div className="py-2 flex items-center justify-between gap-3">
+            <dt className="text-[#6E655B] dark:text-[#9E9487]">Author</dt>
+            <dd className="font-medium text-[#26231F] dark:text-[#F1EAE0]">Keith Vile</dd>
+          </div>
+          <div className="py-2 flex items-center justify-between gap-3">
+            <dt className="text-[#6E655B] dark:text-[#9E9487]">Website</dt>
+            <dd>
+              <a
+                href="https://keithvile.substack.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-[#783B25] dark:text-[#E3A48A] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70] rounded"
+              >
+                <span>keithvile.substack.com</span>
+                <ExternalLink className="w-3 h-3 shrink-0" />
+              </a>
+            </dd>
+          </div>
+          <div className="pt-2 flex items-center justify-between gap-3">
+            <dt className="text-[#6E655B] dark:text-[#9E9487]">Built</dt>
+            <dd className="font-mono text-[11px] tabular-nums text-[#5C5349] dark:text-[#D6CDC0]">
+              {formattedBuild}
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+  );
+};

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Moon, Sun } from 'lucide-react';
+import { Info, Moon, Sun } from 'lucide-react';
+import { AboutDialog } from './components/AboutDialog';
 import { CommandBar } from './components/CommandBar';
 import { DefinitionsView } from './components/DefinitionsView';
 import { ThesaurusView } from './components/ThesaurusView';
@@ -57,6 +58,7 @@ export default function App() {
     loadRecentHistory()
   );
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isAboutOpen, setIsAboutOpen] = useState(false);
 
   // Autocomplete state
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -86,6 +88,7 @@ export default function App() {
     suggestions,
     isSuggestOpen,
     highlightedSuggestIndex,
+    isAboutOpen,
   });
   stateRef.current = {
     inputValue,
@@ -97,6 +100,7 @@ export default function App() {
     suggestions,
     isSuggestOpen,
     highlightedSuggestIndex,
+    isAboutOpen,
   };
 
   // Focus text box on startup
@@ -118,7 +122,7 @@ export default function App() {
     document.documentElement.classList.toggle('dark', isDark);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', isDark ? '#0B0F17' : '#F3F5F8');
+      metaTheme.setAttribute('content', isDark ? '#171411' : '#FCFBF8');
     }
     try {
       localStorage.setItem(THEME_STORAGE_KEY, isDark ? 'dark' : 'light');
@@ -620,15 +624,23 @@ export default function App() {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing) return;
 
-      // 1. Esc: Return focus to text box and clear its value
+      // 1. Esc: Close About dialog if open; otherwise return focus to text box and clear its value
       if (e.key === 'Escape') {
         e.preventDefault();
+        if (stateRef.current.isAboutOpen) {
+          setIsAboutOpen(false);
+          return;
+        }
         setInputValue('');
         setSuggestions([]);
         setIsSuggestOpen(false);
         setHighlightedSuggestIndex(-1);
         setIsHistoryOpen(false);
         inputRef.current?.focus();
+        return;
+      }
+
+      if (stateRef.current.isAboutOpen) {
         return;
       }
 
@@ -749,7 +761,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F3F5F8] dark:bg-[#0B0F17] text-[#0F172A] dark:text-[#F1F5F9] flex flex-col">
+    <div className="min-h-screen bg-[#FCFBF8] dark:bg-[#171411] text-[#26231F] dark:text-[#F1EAE0] flex flex-col">
       <CommandBar
         inputValue={inputValue}
         onInputChange={setInputValue}
@@ -770,15 +782,15 @@ export default function App() {
         onSetHistoryOpen={setIsHistoryOpen}
       />
 
-      <main className="flex-1 w-full max-w-[760px] mx-auto px-3 sm:px-5 pt-4 flex flex-col">
+      <main className="flex-1 w-full max-w-[760px] mx-auto px-3 sm:px-5 pt-2.5 flex flex-col">
         <div className="flex-1">
           {!displayWord ? (
             <div className="py-16 sm:py-24 flex flex-col items-center text-center space-y-6">
               <div className="space-y-1.5 max-w-sm">
-                <p className="text-[15px] font-medium text-[#0F172A] dark:text-[#F1F5F9]">
+                <p className="text-[15px] font-medium text-[#26231F] dark:text-[#F1EAE0]">
                   Enter a word or phrase and press Enter
                 </p>
-                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
+                <p className="text-xs text-[#6E655B] dark:text-[#9E9487] leading-relaxed">
                   Search popular thesauruses and dictionaries. Start typing to jump straight to the search box.
                 </p>
               </div>
@@ -789,28 +801,28 @@ export default function App() {
                     key={word}
                     type="button"
                     onClick={() => submitWord(word)}
-                    className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#161E2E] border border-[#DCE2EC] dark:border-[#293548] text-sm font-medium text-[#1E293B] dark:text-[#E2E8F0] hover:bg-[#EEF2FF] dark:hover:bg-[#1E293B] hover:border-[#A5B4FC] dark:hover:border-[#6366F1] hover:text-[#3730A3] dark:hover:text-[#A5B4FC] transition-colors cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#221D18] border border-[#EAE5DC] dark:border-[#332C24] text-sm font-medium text-[#26231F] dark:text-[#EAE1D5] hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A] transition-colors cursor-pointer"
                   >
                     {word}
                   </button>
                 ))}
               </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-[#64748B] dark:text-[#94A3B8] pt-2">
+              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-[#6E655B] dark:text-[#9E9487] pt-2">
                 <span>
-                  <kbd className="font-mono px-1.5 py-0.5 bg-white dark:bg-[#161E2E] border border-[#DCE2EC] dark:border-[#293548] rounded text-[#334155] dark:text-[#CBD5E1]">
+                  <kbd className="font-mono px-1.5 py-0.5 bg-white dark:bg-[#221D18] border border-[#EAE5DC] dark:border-[#332C24] rounded text-[#433D36] dark:text-[#D6CDC0]">
                     Enter
                   </kbd>{' '}
                   Look up
                 </span>
                 <span>
-                  <kbd className="font-mono px-1.5 py-0.5 bg-white dark:bg-[#161E2E] border border-[#DCE2EC] dark:border-[#293548] rounded text-[#334155] dark:text-[#CBD5E1]">
+                  <kbd className="font-mono px-1.5 py-0.5 bg-white dark:bg-[#221D18] border border-[#EAE5DC] dark:border-[#332C24] rounded text-[#433D36] dark:text-[#D6CDC0]">
                     Esc
                   </kbd>{' '}
                   Clear &amp; focus
                 </span>
                 <span>
-                  <kbd className="font-mono px-1.5 py-0.5 bg-white dark:bg-[#161E2E] border border-[#DCE2EC] dark:border-[#293548] rounded text-[#334155] dark:text-[#CBD5E1]">
+                  <kbd className="font-mono px-1.5 py-0.5 bg-white dark:bg-[#221D18] border border-[#EAE5DC] dark:border-[#332C24] rounded text-[#433D36] dark:text-[#D6CDC0]">
                     Alt+←/→
                   </kbd>{' '}
                   Back / Forward
@@ -851,19 +863,38 @@ export default function App() {
           )}
         </div>
 
-        {/* Unobtrusive footer after results with icon-only dark mode toggle */}
-        <footer className="py-4 mt-2 border-t border-[#DCE2EC]/70 dark:border-[#1E293B] flex items-center justify-end">
+        {/* Unobtrusive footer after results with icon-only dark mode & About toggles */}
+        <footer className="py-4 mt-2 border-t border-[#EAE5DC] dark:border-[#2E2822] flex items-center justify-end gap-1">
           <button
             type="button"
             onClick={() => setIsDark((prev) => !prev)}
             aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
             title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-[#64748B] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-[#F1F5F9] hover:bg-white dark:hover:bg-[#161E2E] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] dark:focus-visible:ring-[#818CF8]"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-[#6E655B] dark:text-[#9E9487] hover:text-[#26231F] dark:hover:text-[#F1EAE0] hover:bg-white dark:hover:bg-[#221D18] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
           >
             {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIsSuggestOpen(false);
+              setIsHistoryOpen(false);
+              setIsAboutOpen(true);
+            }}
+            aria-label="About Wordy"
+            title="About"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-[#6E655B] dark:text-[#9E9487] hover:text-[#26231F] dark:hover:text-[#F1EAE0] hover:bg-white dark:hover:bg-[#221D18] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+          >
+            <Info className="w-3.5 h-3.5" />
+          </button>
         </footer>
       </main>
+
+      <AboutDialog
+        isOpen={isAboutOpen}
+        onClose={() => setIsAboutOpen(false)}
+        buildTimestamp={__APP_BUILD_TIMESTAMP__}
+      />
     </div>
   );
 }

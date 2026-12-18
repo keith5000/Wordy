@@ -48,12 +48,12 @@ function groupByStrength(tokens: WordToken[]): Array<{ label: string; strength: 
 
 function tokenButtonClass(strength?: string): string {
   if (strength === 'strongest') {
-    return 'bg-white dark:bg-[#161E2E] border border-[#CBD5E1] dark:border-[#334155] text-[#0F172A] dark:text-[#F1F5F9] font-semibold shadow-[0_1px_1px_rgba(15,23,42,0.03)] hover:bg-[#EEF2FF] dark:hover:bg-[#1E293B] hover:border-[#A5B4FC] dark:hover:border-[#6366F1] hover:text-[#3730A3] dark:hover:text-[#A5B4FC]';
+    return 'bg-white dark:bg-[#221D18] border border-[#DDD6CA] dark:border-[#3D352B] text-[#26231F] dark:text-[#F1EAE0] font-semibold shadow-[0_1px_1px_rgba(38,35,31,0.03)] hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A]';
   }
   if (strength === 'weak') {
-    return 'bg-transparent border border-[#DCE2EC] dark:border-[#1E293B] text-[#475569] dark:text-[#94A3B8] font-normal hover:bg-[#EEF2FF] dark:hover:bg-[#1E293B] hover:border-[#A5B4FC] dark:hover:border-[#6366F1] hover:text-[#3730A3] dark:hover:text-[#A5B4FC]';
+    return 'bg-transparent border border-[#EAE5DC] dark:border-[#2E2822] text-[#5C5349] dark:text-[#9E9487] font-normal hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A]';
   }
-  return 'bg-[#E9EEF5]/80 dark:bg-[#1B2434] border border-transparent text-[#1E293B] dark:text-[#E2E8F0] font-medium hover:bg-[#EEF2FF] dark:hover:bg-[#1E293B] hover:border-[#A5B4FC] dark:hover:border-[#6366F1] hover:text-[#3730A3] dark:hover:text-[#A5B4FC]';
+  return 'bg-[#F2EFE9]/90 dark:bg-[#2A241E] border border-transparent text-[#26231F] dark:text-[#EAE1D5] font-medium hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A]';
 }
 
 export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
@@ -86,8 +86,8 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
   if (error) {
     return (
       <div className="py-10 text-center space-y-2">
-        <p className="text-sm font-medium text-[#DC2626] dark:text-[#F87171]">{error}</p>
-        <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+        <p className="text-sm font-medium text-[#B43C2E] dark:text-[#E57B6E]">{error}</p>
+        <p className="text-xs text-[#6E655B] dark:text-[#9E9487]">
           Press Enter to try looking up the word again.
         </p>
       </div>
@@ -99,8 +99,8 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
     return (
       <div className="space-y-5 animate-pulse pt-1" aria-busy="true" aria-label="Loading results">
         <div className="flex items-baseline justify-between">
-          <div className="h-8 w-44 bg-[#E2E8F0] dark:bg-[#1E293B] rounded-lg" />
-          <div className="h-5 w-24 bg-[#E2E8F0] dark:bg-[#1E293B] rounded-md" />
+          <div className="h-8 w-44 bg-[#F2EFE9] dark:bg-[#2A241E] rounded-lg" />
+          <div className="h-5 w-24 bg-[#F2EFE9] dark:bg-[#2A241E] rounded-md" />
         </div>
       </div>
     );
@@ -118,97 +118,100 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
   );
 
   return (
-    <div className="space-y-5 pb-6">
+    <div className="space-y-4 pb-6">
       {/* Results Navigation + Active Headword Header */}
-      <div className="space-y-1.5">
-        <div className="flex items-center gap-1 -ml-1.5">
-          <button
-            type="button"
-            onClick={onGoBack}
-            disabled={!canGoBack}
-            title="Back (Alt+Left)"
-            aria-label="Go back"
-            className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-transparent text-[#334155] dark:text-[#CBD5E1] hover:bg-white dark:hover:bg-[#1E293B] hover:border-[#DCE2EC] dark:hover:border-[#334155] disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] dark:focus-visible:ring-[#818CF8]"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={onGoForward}
-            disabled={!canGoForward}
-            title="Forward (Alt+Right)"
-            aria-label="Go forward"
-            className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-transparent text-[#334155] dark:text-[#CBD5E1] hover:bg-white dark:hover:bg-[#1E293B] hover:border-[#DCE2EC] dark:hover:border-[#334155] disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] dark:focus-visible:ring-[#818CF8]"
-          >
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </div>
+      <div className="space-y-0.5">
+        <div className="flex items-center gap-1.5 flex-wrap -ml-1">
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={onGoBack}
+              disabled={!canGoBack}
+              title="Back (Alt+Left)"
+              aria-label="Go back"
+              className="inline-flex items-center justify-center w-6 h-6 rounded-md border border-transparent text-[#433D36] dark:text-[#D6CDC0] hover:bg-white dark:hover:bg-[#2A241E] hover:border-[#EAE5DC] dark:hover:border-[#3D352B] disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onGoForward}
+              disabled={!canGoForward}
+              title="Forward (Alt+Right)"
+              aria-label="Go forward"
+              className="inline-flex items-center justify-center w-6 h-6 rounded-md border border-transparent text-[#433D36] dark:text-[#D6CDC0] hover:bg-white dark:hover:bg-[#2A241E] hover:border-[#EAE5DC] dark:hover:border-[#3D352B] disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+            >
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
 
-        <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <div className="flex items-baseline gap-3 min-w-0">
-            <h1 className="font-serif text-3xl sm:text-[34px] font-semibold tracking-tight text-[#0F172A] dark:text-[#F1F5F9] leading-tight break-words">
-              {displayWord}
-            </h1>
-          <span className="text-xs font-medium text-[#4338CA] dark:text-[#A5B4FC] whitespace-nowrap">
-            {mode === 'synonyms' ? 'Synonyms' : 'Antonyms'}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
           {isDrilledDown && (
             <button
               type="button"
               onClick={onReturnToEntered}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-[#3730A3] dark:text-[#A5B4FC] bg-[#EEF2FF] dark:bg-[#1E293B] hover:bg-[#E0E7FF] dark:hover:bg-[#293548] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium text-[#783B25] dark:text-[#E3A48A] bg-[#F6ECE7] dark:bg-[#2E241F] hover:bg-[#EFE0D8] dark:hover:bg-[#3A2D26] transition-colors whitespace-nowrap"
               title={`Return to "${enteredWord}"`}
             >
               <RotateCcw className="w-3 h-3" />
               <span>Return to {enteredWord}</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => handleCopy(displayWord)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-[#475569] dark:text-[#CBD5E1] bg-white dark:bg-[#161E2E] border border-[#DCE2EC] dark:border-[#293548] hover:text-[#0F172A] dark:hover:text-[#F1F5F9] hover:border-[#CBD5E1] dark:hover:border-[#334155] transition-colors whitespace-nowrap"
-            title="Copy word"
-          >
-            {copiedWord === displayWord ? (
-              <>
-                <Check className="w-3 h-3 text-[#0D9488] dark:text-[#2DD4BF]" />
-                <span className="text-[#0F766E] dark:text-[#2DD4BF]">Copied</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-3 h-3" />
-                <span>Copy</span>
-              </>
-            )}
-          </button>
         </div>
+
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <div className="flex items-baseline gap-3 min-w-0">
+            <h1 className="font-serif text-3xl sm:text-[34px] font-semibold tracking-tight text-[#26231F] dark:text-[#F1EAE0] leading-tight break-words">
+              {displayWord}
+            </h1>
+            <span className="text-xs font-medium text-[#8C4A32] dark:text-[#D68D70] whitespace-nowrap">
+              {mode === 'synonyms' ? 'Synonyms' : 'Antonyms'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleCopy(displayWord)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-[#5C5349] dark:text-[#D6CDC0] bg-white dark:bg-[#221D18] border border-[#EAE5DC] dark:border-[#332C24] hover:text-[#26231F] dark:hover:text-[#F1EAE0] hover:border-[#DDD6CA] dark:hover:border-[#42392F] transition-colors whitespace-nowrap"
+              title="Copy word"
+            >
+              {copiedWord === displayWord ? (
+                <>
+                  <Check className="w-3 h-3 text-[#3F624D] dark:text-[#7FB092]" />
+                  <span className="text-[#3F624D] dark:text-[#7FB092]">Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3 h-3" />
+                  <span>Copy</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Empty / Suggestions State */}
       {!hasPendingSources && totalMatchesAcrossAll === 0 && (
-        <div className="bg-white dark:bg-[#161E2E] border border-[#DCE2EC] dark:border-[#293548] rounded-xl p-6 space-y-4">
+        <div className="bg-white dark:bg-[#221D18] border border-[#EAE5DC] dark:border-[#332C24] rounded-xl p-6 space-y-4">
           <div className="space-y-1">
-            <p className="text-sm font-medium text-[#0F172A] dark:text-[#F1F5F9]">
+            <p className="text-sm font-medium text-[#26231F] dark:text-[#F1EAE0]">
               No {mode} found for &ldquo;{displayWord}&rdquo;.
             </p>
-            <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+            <p className="text-xs text-[#6E655B] dark:text-[#9E9487]">
               Try checking the spelling, switching to Definitions mode, or entering a single root word.
             </p>
           </div>
           {data.suggestions.length > 0 && (
-            <div className="space-y-2 pt-2 border-t border-[#F1F5F9] dark:border-[#1E293B]">
-              <p className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">Did you mean:</p>
+            <div className="space-y-2 pt-2 border-t border-[#F4F1EC] dark:border-[#2E2822]">
+              <p className="text-xs font-medium text-[#6E655B] dark:text-[#9E9487]">Did you mean:</p>
               <div className="flex flex-wrap gap-1.5">
                 {data.suggestions.map((sug) => (
                   <button
                     key={sug}
                     type="button"
                     onClick={() => onSelectSuggestion(sug)}
-                    className="px-2.5 py-1 rounded-lg text-sm font-medium bg-[#E9EEF5] dark:bg-[#1E293B] text-[#0F172A] dark:text-[#F1F5F9] hover:bg-[#EEF2FF] dark:hover:bg-[#293548] hover:text-[#3730A3] dark:hover:text-[#A5B4FC] transition-colors"
+                    className="px-2.5 py-1 rounded-lg text-sm font-medium bg-[#F2EFE9] dark:bg-[#2A241E] text-[#26231F] dark:text-[#F1EAE0] hover:bg-[#F6ECE7] dark:hover:bg-[#3A2D26] hover:text-[#783B25] dark:hover:text-[#E3A48A] transition-colors"
                   >
                     {sug}
                   </button>
@@ -229,32 +232,25 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
         // Skip Datamuse fallback if it has 0 matches
         if (source.id === 'datamuse' && uniqueCount === 0) return null;
 
-        const sourceAccentClass =
-          source.id === 'thesaurus_com' || source.id === 'merriam_webster'
-            ? 'text-[#3730A3] dark:text-[#A5B4FC]'
-            : source.id === 'gemini'
-              ? 'text-[#3730A3] dark:text-[#A5B4FC]'
-              : 'text-[#334155] dark:text-[#CBD5E1]';
-
         return (
           <section
             key={source.id}
             id={`source-${source.id}`}
             aria-label={source.name}
-            className="pt-4 border-t border-[#DCE2EC] dark:border-[#1E293B] space-y-3.5"
+            className="pt-4 border-t border-[#EAE5DC] dark:border-[#2E2822] space-y-3.5"
           >
             {/* Clean Source Header */}
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-baseline gap-2 flex-wrap min-w-0">
-                <h2 className={`text-base font-semibold tracking-tight ${sourceAccentClass}`}>
+                <h2 className="text-base font-semibold tracking-tight text-[#783B25] dark:text-[#E3A48A]">
                   {source.name}
                 </h2>
                 {source.isLoading ? (
-                  <span className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                  <span className="text-xs text-[#6E655B] dark:text-[#9E9487]">
                     Loading…
                   </span>
                 ) : (
-                  <span className="text-xs text-[#64748B] dark:text-[#94A3B8] font-mono tabular-nums">
+                  <span className="text-xs text-[#6E655B] dark:text-[#9E9487] font-mono tabular-nums">
                     {uniqueCount} {mode === 'synonyms' ? 'syn' : 'ant'}
                     {sensesWithTokens.length > 0 &&
                       ` · ${sensesWithTokens.length} ${sensesWithTokens.length === 1 ? 'sense' : 'senses'}`}
@@ -262,7 +258,7 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
                 )}
                 {source.resolvedWord &&
                   source.resolvedWord.toLowerCase() !== displayWord.toLowerCase() && (
-                    <span className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                    <span className="text-xs text-[#6E655B] dark:text-[#9E9487]">
                       · matched &ldquo;{source.resolvedWord}&rdquo;
                     </span>
                   )}
@@ -275,7 +271,7 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
                     target="_blank"
                     rel="noopener noreferrer"
                     title={`Open on ${source.name}`}
-                    className="inline-flex items-center gap-1 text-xs text-[#64748B] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-[#F1F5F9] transition-colors"
+                    className="inline-flex items-center gap-1 text-xs text-[#6E655B] dark:text-[#9E9487] hover:text-[#26231F] dark:hover:text-[#F1EAE0] transition-colors"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
@@ -285,22 +281,22 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
 
             {source.isLoading ? (
               <div className="space-y-2.5 animate-pulse py-0.5" aria-busy="true">
-                <div className="h-3.5 w-48 bg-[#E9EEF5] dark:bg-[#161E2E] rounded" />
+                <div className="h-3.5 w-48 bg-[#F2EFE9] dark:bg-[#221D18] rounded" />
                 <div className="flex flex-wrap gap-1.5">
                   {Array.from({ length: 10 }).map((_, i) => (
                     <div
                       key={i}
-                      className="h-7 w-20 bg-white dark:bg-[#161E2E] border border-[#DCE2EC] dark:border-[#1E293B] rounded-lg"
+                      className="h-7 w-20 bg-white dark:bg-[#221D18] border border-[#EAE5DC] dark:border-[#2E2822] rounded-lg"
                     />
                   ))}
                 </div>
               </div>
             ) : sensesWithTokens.length === 0 ? (
-              <p className="text-xs text-[#64748B] dark:text-[#94A3B8] py-1">
-                {source.error
-                  ? source.error
-                  : `No ${mode} listed on ${source.name} for "${displayWord}".`}
-              </p>
+              source.error ? (
+                <p className="text-xs text-[#6E655B] dark:text-[#9E9487] py-1">
+                  {source.error}
+                </p>
+              ) : null
             ) : (
               <div className="space-y-4">
                 {sensesWithTokens.map((sense, senseIdx) => {
@@ -317,23 +313,23 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
                       {/* Clean unboxed sense metadata line */}
                       {(sense.partOfSpeech || sense.meaning) && (
                         <div className="space-y-0.5">
-                          <div className="flex items-baseline gap-2 text-xs text-[#475569] dark:text-[#94A3B8] flex-wrap">
+                          <div className="flex items-baseline gap-2 text-xs text-[#5C5349] dark:text-[#9E9487] flex-wrap">
                             {sense.partOfSpeech && (
-                              <span className="font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
+                              <span className="font-semibold text-[#26231F] dark:text-[#F1EAE0]">
                                 {sense.partOfSpeech}
                               </span>
                             )}
                             {sense.partOfSpeech && sense.meaning && (
-                              <span aria-hidden="true" className="text-[#94A3B8] dark:text-[#475569]">
+                              <span aria-hidden="true" className="text-[#9B9082] dark:text-[#5C5349]">
                                 ·
                               </span>
                             )}
                             {sense.meaning && (
-                              <span className="text-[#334155] dark:text-[#CBD5E1]">{sense.meaning}</span>
+                              <span className="text-[#433D36] dark:text-[#D6CDC0]">{sense.meaning}</span>
                             )}
                           </div>
                           {sense.example && (
-                            <p className="text-xs text-[#64748B] dark:text-[#94A3B8] italic">
+                            <p className="text-xs text-[#6E655B] dark:text-[#9E9487] italic">
                               &ldquo;{sense.example}&rdquo;
                             </p>
                           )}
@@ -348,7 +344,7 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
                               key={tier.strength}
                               className="flex items-start gap-2.5"
                             >
-                              <span className="w-16 shrink-0 pt-1.5 text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
+                              <span className="w-16 shrink-0 pt-1.5 text-[11px] font-medium text-[#6E655B] dark:text-[#9E9487]">
                                 {tier.label}
                               </span>
                               <div className="flex flex-wrap gap-1.5">
@@ -357,7 +353,7 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
                                     key={`${tier.strength}-${token.word}`}
                                     type="button"
                                     onClick={() => onWordClick(token.word)}
-                                    className={`px-2.5 py-1 rounded-lg text-[14px] leading-snug transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] dark:focus-visible:ring-[#818CF8] ${tokenButtonClass(
+                                    className={`px-2.5 py-1 rounded-lg text-[14px] leading-snug transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70] ${tokenButtonClass(
                                       token.strength
                                     )}`}
                                   >
@@ -375,7 +371,7 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
                               key={token.word}
                               type="button"
                               onClick={() => onWordClick(token.word)}
-                              className={`px-2.5 py-1 rounded-lg text-[14px] leading-snug transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] dark:focus-visible:ring-[#818CF8] ${tokenButtonClass(
+                              className={`px-2.5 py-1 rounded-lg text-[14px] leading-snug transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70] ${tokenButtonClass(
                                 token.strength
                               )}`}
                             >
