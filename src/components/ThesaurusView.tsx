@@ -56,6 +56,79 @@ function tokenButtonClass(strength?: string): string {
   return 'bg-[#F2EFE9]/90 dark:bg-[#2A241E] border border-transparent text-[#26231F] dark:text-[#EAE1D5] font-medium hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A]';
 }
 
+function normalizeClickedMeaningTerm(raw: string, stripAsInInfinitive: boolean): string {
+  let cleaned = raw.trim();
+  if (stripAsInInfinitive) {
+    cleaned = cleaned.replace(/^to\s+/i, '');
+  }
+  return cleaned
+    .replace(/\(([^)]+)\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function renderClickableCommaTerms(
+  termsText: string,
+  stripAsInInfinitive: boolean,
+  onWordClick: (word: string) => void
+): React.ReactNode {
+  const parts = termsText.split(/(\s*,\s*)/);
+  return parts.map((part, idx) => {
+    if (!part) return null;
+    if (/^\s*,\s*$/.test(part)) {
+      return (
+        <span key={idx} className="text-[#433D36] dark:text-[#D6CDC0]">
+          {part}
+        </span>
+      );
+    }
+    const lookupWord = normalizeClickedMeaningTerm(part, stripAsInInfinitive);
+    if (!lookupWord) {
+      return (
+        <span key={idx} className="text-[#433D36] dark:text-[#D6CDC0]">
+          {part}
+        </span>
+      );
+    }
+    return (
+      <button
+        key={idx}
+        type="button"
+        onClick={() => onWordClick(lookupWord)}
+        className="inline p-0 m-0 bg-transparent border-0 text-left font-normal text-[#433D36] dark:text-[#D6CDC0] hover:text-[#783B25] dark:hover:text-[#E3A48A] active:text-[#5B2A1A] dark:active:text-[#F1EAE0] cursor-pointer transition-colors focus-visible:outline-none focus-visible:underline"
+      >
+        {part}
+      </button>
+    );
+  });
+}
+
+function renderSenseMeaning(
+  meaning: string,
+  sourceId: string,
+  onWordClick: (word: string) => void
+): React.ReactNode {
+  if (sourceId === 'thesaurus_com') {
+    return renderClickableCommaTerms(meaning, false, onWordClick);
+  }
+
+  if (sourceId === 'merriam_webster') {
+    const asInMatch = meaning.match(/^(as in\s+)([^—]+)(.*)$/i);
+    if (asInMatch) {
+      const [, prefix, termsPart, rest] = asInMatch;
+      return (
+        <>
+          <span className="text-[#433D36] dark:text-[#D6CDC0]">{prefix}</span>
+          {renderClickableCommaTerms(termsPart, true, onWordClick)}
+          {rest && <span className="text-[#433D36] dark:text-[#D6CDC0]">{rest}</span>}
+        </>
+      );
+    }
+  }
+
+  return <span className="text-[#433D36] dark:text-[#D6CDC0]">{meaning}</span>;
+}
+
 export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
   mode,
   data,
@@ -298,7 +371,7 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
                 </p>
               ) : null
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-6">
                 {sensesWithTokens.map((sense, senseIdx) => {
                   const tokens = getTokensForMode(sense, mode);
                   const tiers = groupByStrength(tokens);
@@ -325,7 +398,7 @@ export const ThesaurusView: React.FC<ThesaurusViewProps> = ({
                               </span>
                             )}
                             {sense.meaning && (
-                              <span className="text-[#433D36] dark:text-[#D6CDC0]">{sense.meaning}</span>
+                              <span>{renderSenseMeaning(sense.meaning, source.id, onWordClick)}</span>
                             )}
                           </div>
                           {sense.example && (

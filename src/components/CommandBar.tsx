@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Clock,
   CornerDownLeft,
   Trash2,
   X,
@@ -59,37 +58,66 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   onSetHistoryOpen,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const historyButtonRef = useRef<HTMLButtonElement>(null);
   const [isComposing, setIsComposing] = useState(false);
+  const [highlightedHistoryIndex, setHighlightedHistoryIndex] = useState(-1);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         onSetSuggestOpen(false);
         onSetHistoryOpen(false);
+        setHighlightedHistoryIndex(-1);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [onSetSuggestOpen, onSetHistoryOpen]);
 
+  const isEmpty = inputValue.trim().length === 0;
+  const showRecentDropdown = isHistoryOpen && isEmpty;
+  const showSuggestDropdown = isSuggestOpen && !isEmpty && suggestions.length > 0;
+
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (isComposing) return;
 
+    if (showRecentDropdown && recentHistory.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setHighlightedHistoryIndex((prev) => (prev + 1) % recentHistory.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setHighlightedHistoryIndex((prev) =>
+          prev <= 0 ? recentHistory.length - 1 : prev - 1
+        );
+        return;
+      }
+      if (e.key === 'Enter' && highlightedHistoryIndex >= 0 && recentHistory[highlightedHistoryIndex]) {
+        e.preventDefault();
+        e.stopPropagation();
+        const chosen = recentHistory[highlightedHistoryIndex];
+        onSetHistoryOpen(false);
+        setHighlightedHistoryIndex(-1);
+        onSelectRecent(chosen);
+        return;
+      }
+    }
+
     if (e.key === 'ArrowDown') {
-      if (suggestions.length > 0) {
+      if (!isEmpty && suggestions.length > 0) {
         e.preventDefault();
         onSetSuggestOpen(true);
         onSetHighlightedSuggestIndex((prev) => (prev + 1) % suggestions.length);
       }
     } else if (e.key === 'ArrowUp') {
-      if (suggestions.length > 0 && isSuggestOpen) {
+      if (!isEmpty && suggestions.length > 0 && isSuggestOpen) {
         e.preventDefault();
         onSetHighlightedSuggestIndex((prev) =>
           prev <= 0 ? suggestions.length - 1 : prev - 1
         );
       }
-    } else if (e.key === 'Tab' && isSuggestOpen && suggestions.length > 0) {
+    } else if (e.key === 'Tab' && showSuggestDropdown) {
       const target =
         highlightedSuggestIndex >= 0 ? suggestions[highlightedSuggestIndex] : suggestions[0];
       if (target) {
@@ -107,7 +135,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       className="sticky top-0 z-30 bg-[#F8F6F1]/95 dark:bg-[#1E1A16]/95 backdrop-blur-sm border-b border-[#EAE5DC] dark:border-[#2E2822]"
     >
       <div className="max-w-[760px] mx-auto px-3 sm:px-5 pt-2.5 pb-2">
-        {/* Row 1: Main Search Input (flex-1) + Mode Selector + Recent icon button */}
+        {/* Row 1: Main Search Input (flex-1) + Mode Selector */}
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5">
           <div className="relative flex-1 min-w-[200px]">
             <form
@@ -131,13 +159,23 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 type="text"
                 value={inputValue}
                 onChange={(e) => {
-                  onInputChange(e.target.value);
+                  const val = e.target.value;
+                  onInputChange(val);
+                  onSetHistoryOpen(false);
+                  setHighlightedHistoryIndex(-1);
                   onSetHighlightedSuggestIndex(-1);
-                  onSetSuggestOpen(true);
+                  onSetSuggestOpen(val.trim().length > 0);
+                }}
+                onClick={() => {
+                  if (!inputValue.trim()) {
+                    onSetSuggestOpen(false);
+                    setHighlightedHistoryIndex(-1);
+                    onSetHistoryOpen(true);
+                  }
                 }}
                 onFocus={() => {
-                  onSetHistoryOpen(false);
                   if (suggestions.length > 0 && inputValue.trim()) {
+                    onSetHistoryOpen(false);
                     onSetSuggestOpen(true);
                   }
                 }}
@@ -147,7 +185,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 placeholder="Enter a word or phrase..."
                 aria-label="Enter a word or phrase"
                 aria-autocomplete="list"
-                aria-expanded={isSuggestOpen && suggestions.length > 0}
+                aria-expanded={showSuggestDropdown || showRecentDropdown}
                 autoCapitalize="none"
                 autoComplete="off"
                 autoCorrect="off"
@@ -179,7 +217,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
             </form>
 
             {/* Dictionary Autocomplete Dropdown */}
-            {isSuggestOpen && suggestions.length > 0 && (
+            {showSuggestDropdown && (
               <ul
                 role="listbox"
                 aria-label="Dictionary suggestions"
@@ -221,99 +259,70 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 })}
               </ul>
             )}
-          </div>
 
-          {/* Mode Selector + Icon-Only Recent Button */}
-          <div className="flex items-center gap-1 shrink-0">
-            <div
-              role="tablist"
-              aria-label="Lookup mode"
-              className="flex items-center gap-0.5 p-0.5 h-10 bg-[#EEEAE2] dark:bg-[#2A241E] rounded-xl shrink-0"
-            >
-              {MODE_OPTIONS.map((opt) => {
-                const active = mode === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    role="tab"
-                    type="button"
-                    aria-selected={active}
-                    onClick={() => onModeChange(opt.id)}
-                    className={`px-2 sm:px-2.5 h-9 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70] ${
-                      active
-                        ? 'bg-white dark:bg-[#171411] text-[#783B25] dark:text-[#E3A48A] font-semibold shadow-xs'
-                        : 'text-[#5C5349] dark:text-[#9E9487] hover:text-[#26231F] dark:hover:text-[#F1EAE0]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="relative shrink-0">
-              <button
-                ref={historyButtonRef}
-                type="button"
-                onClick={() => {
-                  onSetSuggestOpen(false);
-                  onSetHistoryOpen((v) => !v);
-                }}
-                aria-expanded={isHistoryOpen}
-                aria-haspopup="listbox"
-                aria-label="Recent entries"
-                title="Recent entries"
-                className={`inline-flex items-center justify-center w-8 h-10 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70] ${
-                  isHistoryOpen
-                    ? 'bg-white dark:bg-[#2A241E] text-[#783B25] dark:text-[#E3A48A] border border-[#E0C5B9] dark:border-[#8C4A32] shadow-xs'
-                    : 'text-[#5C5349] dark:text-[#9E9487] border border-transparent hover:bg-white dark:hover:bg-[#2A241E] hover:border-[#EAE5DC] dark:hover:border-[#3D352B] hover:text-[#26231F] dark:hover:text-[#F1EAE0]'
-                }`}
+            {/* Recent Entries Dropdown (when empty search box is clicked) */}
+            {showRecentDropdown && (
+              <div
+                role="listbox"
+                aria-label="Recently entered words"
+                className="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-[#221D18] border border-[#EAE5DC] dark:border-[#332C24] rounded-xl shadow-lg overflow-hidden z-40"
               >
-                <Clock className="w-4 h-4" />
-              </button>
-
-              {/* Recent History Dropdown */}
-              {isHistoryOpen && (
-                <div
-                  role="listbox"
-                  aria-label="Recently entered words"
-                  className="absolute right-0 top-full mt-1.5 w-72 sm:w-80 bg-white dark:bg-[#221D18] border border-[#EAE5DC] dark:border-[#332C24] rounded-xl shadow-lg overflow-hidden z-50"
-                >
-                  <div className="flex items-center justify-between px-3 py-2 border-b border-[#F4F1EC] dark:border-[#2E2822] bg-[#FCFBF8] dark:bg-[#1B1713]">
-                    <span className="text-xs font-semibold text-[#433D36] dark:text-[#EAE1D5]">
-                      Recently Entered
-                    </span>
-                    {recentHistory.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onClearRecent();
-                          onSetHistoryOpen(false);
-                        }}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[#6E655B] dark:text-[#9E9487] hover:text-[#B43C2E] dark:hover:text-[#E57B6E] transition-colors"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                        Clear
-                      </button>
-                    )}
+                <div className="flex items-center justify-between px-3.5 py-2 border-b border-[#F4F1EC] dark:border-[#2E2822] bg-[#FCFBF8] dark:bg-[#1B1713]">
+                  <span className="text-xs font-semibold text-[#433D36] dark:text-[#EAE1D5]">
+                    Recently Entered
+                  </span>
+                  {recentHistory.length > 0 && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        onClearRecent();
+                        onSetHistoryOpen(false);
+                        setHighlightedHistoryIndex(-1);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#6E655B] dark:text-[#9E9487] hover:text-[#B43C2E] dark:hover:text-[#E57B6E] transition-colors"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      Clear
+                    </button>
+                  )}
+                </div>
+                {recentHistory.length === 0 ? (
+                  <div className="px-3.5 py-5 text-center text-xs text-[#6E655B] dark:text-[#9E9487]">
+                    Words you enter in the search box will appear here.
                   </div>
-                  {recentHistory.length === 0 ? (
-                    <div className="px-3 py-6 text-center text-xs text-[#6E655B] dark:text-[#9E9487]">
-                      Words you enter in the search box will appear here.
-                    </div>
-                  ) : (
-                    <ul className="max-h-72 overflow-y-auto divide-y divide-[#F4F1EC] dark:divide-[#2E2822]">
-                      {recentHistory.map((item) => (
+                ) : (
+                  <ul className="max-h-72 overflow-y-auto divide-y divide-[#F4F1EC] dark:divide-[#2E2822]">
+                    {recentHistory.map((item, idx) => {
+                      const isHighlighted = idx === highlightedHistoryIndex;
+                      return (
                         <li key={`${item.word}-${item.timestamp}`}>
                           <button
                             type="button"
-                            onClick={() => {
-                              onSelectRecent(item);
-                              onSetHistoryOpen(false);
+                            role="option"
+                            aria-selected={isHighlighted}
+                            onMouseDown={(e) => {
+                              e.preventDefault();
                             }}
-                            className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] transition-colors group"
+                            onClick={() => {
+                              onSetHistoryOpen(false);
+                              setHighlightedHistoryIndex(-1);
+                              onSelectRecent(item);
+                            }}
+                            onMouseEnter={() => setHighlightedHistoryIndex(idx)}
+                            className={`w-full flex items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors group ${
+                              isHighlighted
+                                ? 'bg-[#F6ECE7] dark:bg-[#2E241F]'
+                                : 'hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F]'
+                            }`}
                           >
-                            <span className="text-sm font-medium text-[#26231F] dark:text-[#F1EAE0] group-hover:text-[#783B25] dark:group-hover:text-[#E3A48A] truncate">
+                            <span
+                              className={`text-sm font-medium truncate ${
+                                isHighlighted
+                                  ? 'text-[#783B25] dark:text-[#E3A48A]'
+                                  : 'text-[#26231F] dark:text-[#F1EAE0] group-hover:text-[#783B25] dark:group-hover:text-[#E3A48A]'
+                              }`}
+                            >
                               {item.word}
                             </span>
                             <span className="font-mono text-[11px] text-[#6E655B] dark:text-[#9E9487] shrink-0">
@@ -321,12 +330,39 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                             </span>
                           </button>
                         </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </div>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Mode Selector */}
+          <div
+            role="tablist"
+            aria-label="Lookup mode"
+            className="flex items-center gap-0.5 p-0.5 h-10 bg-[#EEEAE2] dark:bg-[#2A241E] rounded-xl shrink-0"
+          >
+            {MODE_OPTIONS.map((opt) => {
+              const active = mode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  role="tab"
+                  type="button"
+                  aria-selected={active}
+                  onClick={() => onModeChange(opt.id)}
+                  className={`px-2 sm:px-2.5 h-9 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70] ${
+                    active
+                      ? 'bg-white dark:bg-[#171411] text-[#783B25] dark:text-[#E3A48A] font-semibold shadow-xs'
+                      : 'text-[#5C5349] dark:text-[#9E9487] hover:text-[#26231F] dark:hover:text-[#F1EAE0]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
