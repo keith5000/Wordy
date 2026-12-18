@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Info, Moon, Sun } from 'lucide-react';
+import { Info, Keyboard, Moon, Sun } from 'lucide-react';
 import { AboutDialog } from './components/AboutDialog';
 import { ApiKeyDialog } from './components/ApiKeyDialog';
 import { CommandBar } from './components/CommandBar';
 import { DefinitionsView } from './components/DefinitionsView';
+import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { ThesaurusView } from './components/ThesaurusView';
 import type {
   DefinitionsResponse,
@@ -78,6 +79,7 @@ export default function App() {
   );
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isApiKeyDialogOpen, setIsApiKeyDialogOpen] = useState(false);
 
   // BYOK & optional dev config API key state
@@ -142,6 +144,7 @@ export default function App() {
     highlightedSuggestIndex,
     isHistoryOpen,
     isAboutOpen,
+    isShortcutsOpen,
     isApiKeyDialogOpen,
   });
   stateRef.current = {
@@ -156,6 +159,7 @@ export default function App() {
     highlightedSuggestIndex,
     isHistoryOpen,
     isAboutOpen,
+    isShortcutsOpen,
     isApiKeyDialogOpen,
   };
 
@@ -192,7 +196,13 @@ export default function App() {
       lastBlurAtRef.current = null;
       if (blurredAt === null) return;
       if (Date.now() - blurredAt < REFOCUS_SELECT_THRESHOLD_MS) return;
-      if (stateRef.current.isAboutOpen || stateRef.current.isApiKeyDialogOpen) return;
+      if (
+        stateRef.current.isAboutOpen ||
+        stateRef.current.isShortcutsOpen ||
+        stateRef.current.isApiKeyDialogOpen
+      ) {
+        return;
+      }
 
       requestAnimationFrame(() => {
         const inputEl = inputRef.current;
@@ -1340,6 +1350,10 @@ export default function App() {
           setIsAboutOpen(false);
           return;
         }
+        if (stateRef.current.isShortcutsOpen) {
+          setIsShortcutsOpen(false);
+          return;
+        }
         const inputEl = inputRef.current;
         if (
           inputEl &&
@@ -1372,7 +1386,11 @@ export default function App() {
         return;
       }
 
-      if (stateRef.current.isAboutOpen || stateRef.current.isApiKeyDialogOpen) {
+      if (
+        stateRef.current.isAboutOpen ||
+        stateRef.current.isShortcutsOpen ||
+        stateRef.current.isApiKeyDialogOpen
+      ) {
         return;
       }
 
@@ -1462,7 +1480,13 @@ export default function App() {
     };
 
     const handleGlobalPaste = (e: ClipboardEvent) => {
-      if (stateRef.current.isAboutOpen || stateRef.current.isApiKeyDialogOpen) return;
+      if (
+        stateRef.current.isAboutOpen ||
+        stateRef.current.isShortcutsOpen ||
+        stateRef.current.isApiKeyDialogOpen
+      ) {
+        return;
+      }
       const inputEl = inputRef.current;
       if (!inputEl || document.activeElement === inputEl) return;
 
@@ -1484,7 +1508,11 @@ export default function App() {
         restoreInputFocusRef.current = null;
         return;
       }
-      if (stateRef.current.isAboutOpen || stateRef.current.isApiKeyDialogOpen) {
+      if (
+        stateRef.current.isAboutOpen ||
+        stateRef.current.isShortcutsOpen ||
+        stateRef.current.isApiKeyDialogOpen
+      ) {
         restoreInputFocusRef.current = null;
         return;
       }
@@ -1513,7 +1541,13 @@ export default function App() {
       const pending = restoreInputFocusRef.current;
       restoreInputFocusRef.current = null;
       if (!pending) return;
-      if (stateRef.current.isAboutOpen || stateRef.current.isApiKeyDialogOpen) return;
+      if (
+        stateRef.current.isAboutOpen ||
+        stateRef.current.isShortcutsOpen ||
+        stateRef.current.isApiKeyDialogOpen
+      ) {
+        return;
+      }
       if (window.getSelection()?.toString()) return;
       const inputEl = inputRef.current;
       if (!inputEl) return;
@@ -1699,7 +1733,7 @@ export default function App() {
           )}
         </div>
 
-        {/* Unobtrusive footer after results with icon-only dark mode & About toggles */}
+        {/* Unobtrusive footer after results with icon-only dark mode, shortcuts & About toggles */}
         <footer className="py-4 mt-2 border-t border-[#EAE5DC] dark:border-[#2E2822] flex items-center justify-end gap-1">
           <button
             type="button"
@@ -1709,6 +1743,19 @@ export default function App() {
             className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-[#6E655B] dark:text-[#9E9487] hover:text-[#26231F] dark:hover:text-[#F1EAE0] hover:bg-white dark:hover:bg-[#221D18] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
           >
             {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIsSuggestOpen(false);
+              setIsHistoryOpen(false);
+              setIsShortcutsOpen(true);
+            }}
+            aria-label="Keyboard shortcuts"
+            title="Keyboard shortcuts"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-[#6E655B] dark:text-[#9E9487] hover:text-[#26231F] dark:hover:text-[#F1EAE0] hover:bg-white dark:hover:bg-[#221D18] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+          >
+            <Keyboard className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
@@ -1725,6 +1772,11 @@ export default function App() {
           </button>
         </footer>
       </main>
+
+      <ShortcutsDialog
+        isOpen={isShortcutsOpen}
+        onClose={() => setIsShortcutsOpen(false)}
+      />
 
       <AboutDialog
         isOpen={isAboutOpen}

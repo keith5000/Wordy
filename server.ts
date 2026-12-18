@@ -22,7 +22,10 @@ import type {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const serverGeminiApiKey = (process.env.GEMINI_API_KEY || '').trim();
+const isProductionMode = process.env.NODE_ENV === 'production';
+const serverGeminiApiKey = isProductionMode
+  ? ''
+  : (process.env.GEMINI_API_KEY || '').trim();
 const defaultServerAi = serverGeminiApiKey
   ? new GoogleGenAI({
       apiKey: serverGeminiApiKey,
