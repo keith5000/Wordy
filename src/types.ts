@@ -22,6 +22,7 @@ export interface ThesaurusSourceResult {
   resolvedWord?: string;
   senses: ThesaurusSense[];
   error?: string;
+  requiresApiKey?: boolean;
   isLoading?: boolean;
   keepLast?: boolean;
   explicitlyLoaded?: boolean;
@@ -57,6 +58,7 @@ export interface DefinitionSourceResult {
   entries: DefinitionEntry[];
   extraExamples?: string[];
   error?: string;
+  requiresApiKey?: boolean;
   isLoading?: boolean;
   keepLast?: boolean;
   explicitlyLoaded?: boolean;

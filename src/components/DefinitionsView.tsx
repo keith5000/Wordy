@@ -156,15 +156,19 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
     const aOrder =
       a.keepLast || a.explicitlyLoaded
         ? 2
-        : !a.isLoading && a.entries.length === 0
-          ? 1
-          : 0;
+        : a.requiresApiKey
+          ? 0
+          : !a.isLoading && a.entries.length === 0
+            ? 1
+            : 0;
     const bOrder =
       b.keepLast || b.explicitlyLoaded
         ? 2
-        : !b.isLoading && b.entries.length === 0
-          ? 1
-          : 0;
+        : b.requiresApiKey
+          ? 0
+          : !b.isLoading && b.entries.length === 0
+            ? 1
+            : 0;
     return aOrder - bOrder;
   });
 
@@ -402,7 +406,22 @@ export const DefinitionsView: React.FC<DefinitionsViewProps> = ({
                 <div className="h-3.5 w-2/3 bg-[#F2EFE9] dark:bg-[#221D18] rounded" />
               </div>
             ) : source.entries.length === 0 ? (
-              source.error ? (
+              source.requiresApiKey ? (
+                <div className="flex flex-wrap items-center gap-2.5 py-0.5">
+                  <p className="text-xs text-[#6E655B] dark:text-[#9E9487]">
+                    {source.error || 'A Google Gemini API key is required to load AI results.'}
+                  </p>
+                  {source.id === 'gemini' && onChangeApiKey && (
+                    <button
+                      type="button"
+                      onClick={onChangeApiKey}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-[#221D18] border border-[#DDD6CA] dark:border-[#3D352B] text-[#5C5349] dark:text-[#D6CDC0] hover:bg-[#F6ECE7] dark:hover:bg-[#2E241F] hover:border-[#E0C5B9] dark:hover:border-[#8C4A32] hover:text-[#783B25] dark:hover:text-[#E3A48A] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C4A32] dark:focus-visible:ring-[#D68D70]"
+                    >
+                      <span>API Key</span>
+                    </button>
+                  )}
+                </div>
+              ) : source.error ? (
                 <div className="flex flex-wrap items-center gap-2.5 py-0.5">
                   <p className="text-xs text-[#B43C2E] dark:text-[#E57B6E]">
                     {source.error}

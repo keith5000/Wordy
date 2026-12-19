@@ -46,7 +46,7 @@ function loadStoredApiKey(): string {
   }
 }
 
-const STARTER_WORDS = ['lucid', 'ephemeral', 'resilient', 'light up'];
+const STARTER_WORDS = ['lucid', 'ephemeral', 'light up', 'top of the hour'];
 
 function loadRecentHistory(): RecentSearchItem[] {
   try {
@@ -454,12 +454,22 @@ export default function App() {
               setDefinitionsData(currentDef);
             } else if (ev.type === 'needs_ai_key') {
               needsAiKeyOnStream = true;
-              pendingAiActionRef.current = {
-                word: clean,
-                mode: 'definitions',
-                placement: 'first',
+              const apiKeySource: DefinitionsResponse['sources'][number] = {
+                id: 'gemini',
+                name: 'Google Gemini',
+                url: 'https://gemini.google.com/',
+                entries: [],
+                error: 'A Google Gemini API key is required to load AI results.',
+                requiresApiKey: true,
+                isLoading: false,
+                prompt: `definition of ${clean}`,
               };
-              setIsApiKeyDialogOpen(true);
+              const withoutGemini = currentDef.sources.filter((s) => s.id !== 'gemini');
+              currentDef = {
+                ...currentDef,
+                sources: [apiKeySource, ...withoutGemini],
+              };
+              setDefinitionsData(currentDef);
             } else if (ev.type === 'suggestions') {
               currentDef = {
                 ...currentDef,
@@ -570,12 +580,22 @@ export default function App() {
               setThesaurusData(currentThes);
             } else if (ev.type === 'needs_ai_key') {
               needsAiKeyOnStream = true;
-              pendingAiActionRef.current = {
-                word: clean,
-                mode: targetMode,
-                placement: 'first',
+              const apiKeySource: ThesaurusResponse['sources'][number] = {
+                id: 'gemini',
+                name: 'Google Gemini',
+                url: 'https://gemini.google.com/',
+                senses: [],
+                error: 'A Google Gemini API key is required to load AI results.',
+                requiresApiKey: true,
+                isLoading: false,
+                prompt: `${targetMode} for ${clean}`,
               };
-              setIsApiKeyDialogOpen(true);
+              const withoutGemini = currentThes.sources.filter((s) => s.id !== 'gemini');
+              currentThes = {
+                ...currentThes,
+                sources: [apiKeySource, ...withoutGemini],
+              };
+              setThesaurusData(currentThes);
             } else if (ev.type === 'suggestions') {
               currentThes = {
                 ...currentThes,

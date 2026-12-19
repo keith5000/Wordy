@@ -103,7 +103,7 @@ export const ApiKeyDialog: React.FC<ApiKeyDialogProps> = ({
         </div>
 
         <p className="text-xs text-[#433D36] dark:text-[#D6CDC0] leading-relaxed">
-          To load AI results, Wordy uses your own free Google AI Studio API key. Your key is saved in this browser for future sessions and used only when requesting Gemini results.
+          For AI results to work, Wordy uses your own free Google API key. The key will be stored safely in your browser and used only when requesting Gemini results.
         </p>
 
         <div className="rounded-xl bg-[#FCFBF8] dark:bg-[#1B1713] border border-[#EAE5DC] dark:border-[#2E2822] p-3.5 space-y-2 text-xs text-[#433D36] dark:text-[#D6CDC0]">
@@ -125,7 +125,7 @@ export const ApiKeyDialog: React.FC<ApiKeyDialogProps> = ({
               and sign in with your Google account.
             </li>
             <li>
-              Click <span className="font-medium text-[#26231F] dark:text-[#F1EAE0]">Create API key</span> (free tier works with no billing required).
+              Click <span className="font-medium text-[#26231F] dark:text-[#F1EAE0]">Create API key</span> (free tier works with no billing required). Keep the key&apos;s default values unless you care.
             </li>
             <li>Copy the generated key and paste it below.</li>
           </ol>
